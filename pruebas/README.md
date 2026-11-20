@@ -51,6 +51,9 @@ original.
 | CAMBIO-17 | Recibos de dinero en «Comprobantes»: emitidos por el cliente o por el estudio (honorarios), numerados solos y en PDF A4 original/duplicado con monto en letras; y recibidos por el cliente | En prueba | No |
 | CAMBIO-18 | Importar el «Detalle de comprobantes registrados» de Marangatu (RG 90): al registro de Comprobantes (todos, sin duplicar) y en Libros IVA | En prueba | No |
 | CAMBIO-19 | Traído de `Jorgeeayala/Sistema-MJ`: pestaña «XML / KuDE», lotes CDC y descarga directa de XML; extensión 2.15 (en los commits figura como CAMBIO-15) | En prueba (backend CDC nuevo: `AppsScript-CdcLotes.gs`) | No |
+| CAMBIO-20 | «Subir documentos»: lectura con Claude de PDF, fotos y planillas de cualquier formato → revisión → registro; aviso para aceptar o rechazar cuando cambia un IVA ya cargado (también al importar libros); se quita «Cargar detalle de comprobantes» del IVA | En prueba | No |
+| CAMBIO-21 | Unión con `MJBackendPy/Sistema-Mj` (XML / KuDE, lotes CDC, buscador, extensión 2.15) y lector XML SIFEN integrado en «Subir documentos» y en la pestaña XML («Pasar a Comprobantes») | En prueba | No |
+| CAMBIO-22 | Descarga directa de XML: cada factura aparece apenas se baja, se ve el paso en curso (captcha con segundos), motivo de los fallos y aviso si la descarga se cortó; extensión 2.23 | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -498,3 +501,84 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Avisa si el archivo trae comprobantes de otros meses que no entran en ese libro.
 - **Backend:** acción nueva `comprobantesImportar`, que guarda en bloque, un mes por escritura, con bloqueo. Hay que pegar el `AppsScript-Comprobantes.gs` nuevo y publicar una nueva versión.
 - **Prueba hecha:** con el archivo de ejemplo, 4 facturas de venta de octubre 2026. El IVA calculado coincide con el de Marangatu (Gs. 2.706.400) y el DV de los 4 RUC da bien. Ese archivo **no** se sube al repositorio.
+
+### CAMBIO-20 · Lectura de documentos con Claude y aviso de cambio del IVA
+
+- **Comprobantes → «Subir documentos»** reemplaza al botón «Importar de Marangatu», que ahora está incluido. Se pueden arrastrar **varios archivos a la vez**:
+  - **Se leen en la app, sin costo:** el detalle de comprobantes de Marangatu.
+  - **Los lee Claude**, a través de `AppsScript-Lectura.gs`: PDF (incluido el KuDE), fotos (JPG, PNG, WEBP; se achican a 2000 px antes de enviarlas), Excel o CSV de cualquier sistema (se convierten a texto en la app) y XML o TXT.
+  - Si un archivo falla, se muestra su error y los demás siguen.
+- **Cómo decide dónde va cada comprobante:** busca el RUC del emisor y del receptor en la cartera.
+  - Si el cliente **emitió**, es una venta (o un recibo emitido).
+  - Si **recibió**, es una compra (o un recibo recibido).
+  - Si el emisor es el RUC del estudio, es un recibo de honorarios.
+  - Si ninguno está en la cartera, usa el cliente elegido en pantalla, o pide elegirlo.
+- **Revisión antes de guardar (no se guarda nada sin confirmar):** cada comprobante aparece con su cliente (se puede cambiar), su tipo, número, fecha, contraparte y total.
+  - **En rojo** lo que falta (fecha, cliente, monto) o lo repetido entre los archivos subidos. Mientras haya algo en rojo no se puede guardar.
+  - **En amarillo** lo que conviene revisar:
+    - la lectura es dudosa;
+    - el IVA o el total del documento no coincide con lo calculado;
+    - el DV del RUC no coincide;
+    - falta el timbrado;
+    - lo que Claude haya anotado como duda.
+  - Con el lápiz se abre el formulario completo para corregir; con la casilla se excluye un comprobante; con la papelera se quita.
+  - Al guardar, lo que ya estaba en el registro no se duplica.
+- **Aviso de cambio del IVA:** después de guardar documentos (y también al **importar un libro en Libros IVA**, que ahora pasa sus comprobantes al registro), si el cliente **ya tiene el IVA de ese mes cargado** y con el registro cambiaría, aparece un aviso con **Ahora** y **Con el registro** (IVA débito, crédito y resultado).
+  - **Aceptar:** se reemplazan las ventas y compras del formulario por las del registro. Los saldos anteriores, las retenciones y los demás datos no se tocan.
+  - **Rechazar:** **nada cambia**.
+  - Si el IVA figura como presentado, avisa que puede hacer falta rectificar. Si no hay IVA cargado o no cambia nada, no aparece ningún aviso.
+- **IVA:** se quitó la casilla «Cargar detalle de comprobantes»; el detalle se carga desde el registro. Los montos que vienen del registro muestran debajo, en gris, el número y la contraparte.
+- **Backend nuevo, `AppsScript-Lectura.gs`:** la acción `lecturaDocumento` usa la clave, el límite diario y la hoja «Agente Uso» del módulo Agente, y pide a Claude una respuesta con formato JSON fijo (`output_config.format`).
+  - El modelo es el del asistente (Haiku 5.5), o el que se ponga en la propiedad `LECTURA_MODELO` (por ejemplo `claude-sonnet-5-5` para fotos difíciles).
+  - No guarda nada.
+- **Hay que pegar:** `AppsScript-Lectura.gs` (nuevo), `AppsScript-Avisos.gs` y `AppsScript-Comprobantes.gs`, y publicar una nueva versión.
+- **Pruebas hechas:**
+  - Punta a punta en PC y celular con el servidor de prueba (la lectura con IA es simulada), incluidos los dos caminos del aviso (aceptar y rechazar).
+  - Importación de un libro con aviso.
+  - Simulador del Apps Script de lectura (8/8).
+  - **Pendiente:** la lectura real con Claude, que se prueba una vez pegado el backend.
+
+### CAMBIO-21 · Unión con MJBackendPy/Sistema-Mj y lectura de XML de factura electrónica
+
+- **Unión del repositorio:** se trajo `MJBackendPy/Sistema-Mj` (ZIP de `main` del 20/11/2026). Ese repositorio partió de esta copia en el CAMBIO-18. Se unió con un merge de tres vías: lo de allá, más lo de acá (CAMBIO-20, lectura con Claude).
+  - **Lo que trajo:**
+    - pestaña **XML / KuDE** (`src/xml/`);
+    - **lotes CDC** (`src/cdc/` y `AppsScript-CdcLotes.gs`);
+    - buscador de Marangatu (`src/components/BuscadorMarangatu.jsx`);
+    - `SettingsHost.jsx`;
+    - extensión con asistente, recolector de CDC y descarga directa;
+    - `tsconfig.json`, `tools/medir-configuracion.js` y la factura de ejemplo `pruebas/xml-kude/factura-prueba.xml` (datos ficticios).
+  - **Lo que se borró allá y se acepta:** `metadata.json` (resto de AI Studio, sin uso) y `pruebas/Extension-pruebas/logo.png`.
+  - **Conflictos:** solo en el registro, el generador del backend (se incluyen los dos módulos nuevos, Lectura y CdcLotes) y el backend combinado (regenerado).
+  - Su «CAMBIO-19» (XML / KuDE) conserva el número; la lectura con Claude pasa a **CAMBIO-20**.
+  - Hay dependencias nuevas, así que hace falta `npm install`. Vercel lo hace solo.
+- **Lector XML unificado:**
+  - En **Comprobantes → Subir documentos**, los **XML de factura electrónica SIFEN** (también los lotes con varias) se leen con el lector de la pestaña XML (`parseXmlToKudeMultiple`), **en la app, exactos y sin costo**. Se toman fecha, número, timbrado, CDC, condición, moneda y cambio, emisor y receptor con su DV, gravado 10% y 5% con IVA, exento, IVA y total. Después siguen la misma asignación de cliente por RUC, la misma revisión y el mismo aviso del IVA.
+  - Las notas de remisión no tienen montos fiscales: se informan y no se cargan.
+  - Un XML que no sea SIFEN lo lee Claude.
+- **Pestaña XML / KuDE:** botón nuevo **«Pasar a Comprobantes»**. Manda las facturas cargadas a la misma pantalla de revisión, que guarda en el registro sin duplicar y avisa si cambia un IVA ya cargado.
+- **Prueba hecha:**
+  - Con `factura-prueba.xml`: Gs. 131.000, 110.000 al 10% y 21.000 al 5%, timbrado 17234567, fecha 15/01/2024, por los dos caminos. Al subirla de nuevo, detecta «1 ya estaban».
+  - Se repitió la prueba completa de CAMBIO-20 (subir, revisar, aviso y aceptar), sin errores.
+- **Para el backend real:** pegar también `AppsScript-CdcLotes.gs` si todavía no está en el proyecto de Apps Script. El `AppsScript-Avisos.gs` de este repositorio ya deriva `cdc*`, `lectura*` y `comprobantes*`.
+
+### CAMBIO-22 · Descarga directa de XML más clara (extensión 2.23)
+
+- **El problema:** con la descarga directa, la app no mostraba ninguna factura hasta que terminaban todas. Cada factura espera un captcha que resuelve un servicio externo, de a una, con hasta 120 s por intento y un reintento. Con el servicio lento parecía trabado.
+- **Ahora:**
+  - **Cada XML aparece en la lista apenas la extensión lo baja**, aunque falten otros.
+  - Debajo de la barra se ve **qué está haciendo**, por ejemplo «Ahora: resolviendo el captcha para …567891 (45 s)».
+  - Al terminar se muestra el **motivo** de los que fallaron, por ejemplo «El token de captcha no estuvo listo en 120 s».
+  - Si Chrome detiene la extensión a mitad de camino, el estado sale como **interrumpido**: la app avisa y deja volver a empezar (solo baja lo que falta), en vez de quedar «Descargando…» para siempre.
+- **El ritmo no se cambió:** sigue de a una, el modo «Actual (seguro)» del popup. En **Descargas → Ritmo** se puede elegir **«Prudente rápido (3 tokens)»**: resuelve 3 captchas en paralelo y las consultas a eKuatia siguen de a una, con pausa.
+- **Archivos:**
+  - `Extension/descargaDirectaBg.js`: estado con `paso`, `detalle` e `interrumpido`, y segundos de espera del captcha.
+  - `Extension/manifest.json`: versión 2.23.
+  - `src/xml/XmlToolModule.jsx`: muestra incremental, detalle y motivos.
+  - `tools/smoke/server.mjs`: lotes CDC mínimos para probar.
+  - Se regeneró `pruebas/Extension-pruebas`.
+- **Prueba hecha:**
+  - Con una extensión simulada (3 facturas, una cada 4 s, la tercera falla): aparecen 1, después 2, se ve el captcha en curso y al final el motivo del fallo.
+  - Con la extensión real en Chrome sin pantalla: un trabajo que quedó «corriendo» de un worker anterior se informa como interrumpido y no bloquea uno nuevo.
+
+**Ajuste (20/11):** si el Apps Script publicado es anterior al CAMBIO-18 y no tiene `comprobantesImportar`, la app guarda igual. Pasa los comprobantes de a uno con `comprobantesGuardar` y cuenta los repetidos («N ya estaban»). Esto vale para «Subir documentos», «Pasar a Comprobantes» y Libros IVA. Antes mostraba «El backend todavía no tiene la importación». En el servidor de prueba se simula con `SIN_IMPORTAR=1`. Probado: la primera carga guarda 3 y la segunda avisa «3 ya estaban».
