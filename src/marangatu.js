@@ -141,6 +141,13 @@ export function descargarDirectoResultados() {
   return enviarAExtension({ action: 'APP_CDC_DIR_RESULTADOS' });
 }
 
+// Manda a la extensión las facturas revisadas para tildarlas en Imputar
+// Comprobantes (marcar = las que quedaron, desmarcar = las descartadas).
+// Resuelve { ok, total, enPagina, hayMarangatu } o { ok: false, error }.
+export function marcarParaImputar({ marcar, desmarcar, nombre }) {
+  return enviarAExtension({ action: 'APP_CDC_MARCAR_IMPUTAR', marcar, desmarcar, nombre });
+}
+
 // Trae los lotes pendientes de la extensión, los registra con `registrar`
 // (api.cdc.crearLote) y confirma cada uno. Si algo falla a mitad de camino,
 // ese lote queda pendiente para el próximo intento (el backend además es

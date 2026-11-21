@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.25
+
+- Marcar para imputar: al terminar la revisión en XML / KuDE, «Marcar en Marangatu» manda la lista a la extensión, que enfoca Marangatu y en Imputar Comprobantes recorre todas las páginas tildando las facturas que quedaron y destildando las descartadas (recolectorCdcImputar.js). Si la página todavía no está abierta, se tildan solas al entrar y buscar el período. El botón de imputar lo aprieta la persona.
+
 ## Novedades 2.24
 
 - Lotes CDC directos: la barra del recolector suma un «Nombre del lote» opcional. «Crear lote» abre (o enfoca) Control Clientes, que registra el lote sola, entra a XML / KuDE y lo descarga entero antes de mostrar las facturas. Ya no hace falta Configuración → Sincronizar ni «Actualizar».

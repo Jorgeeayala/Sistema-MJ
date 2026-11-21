@@ -23,7 +23,7 @@ import useRevision from './useRevision';
 import { parseXmlToKudeMultiple } from './utils/xmlParser';
 import { KudeDocument } from './components/KudeDocument';
 import { api } from '../api';
-import { descargarDirectoPedir, descargarDirectoEstado, descargarDirectoResultados, mensajeDeError } from '../marangatu';
+import { descargarDirectoPedir, descargarDirectoEstado, descargarDirectoResultados, marcarParaImputar, mensajeDeError } from '../marangatu';
 import UseAnimations from 'react-useanimations';
 import downloadCloud from 'react-useanimations/lib/downloadCloud';
 import './xml.css';
@@ -198,6 +198,38 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
     const doc = cdc ? docs.find((d) => d.cdc === cdc) : null;
     if (doc) setSelectedId(doc.id);
   }
+  // Paso final: la extensión tilda en Imputar Comprobantes las que quedaron
+  // y destilda las descartadas. El botón de imputar lo aprieta la persona.
+  const [marcando, setMarcando] = useState(false);
+  async function marcarEnMarangatu() {
+    if (marcando || !activos.length) return;
+    setMarcando(true);
+    setError('');
+    setAviso('');
+    try {
+      const loteObj = lotesSistema.find((l) => l.loteId === revision.loteId);
+      const r = await marcarParaImputar({
+        marcar: activos.map((d) => d.cdc),
+        desmarcar: descartadas.map((d) => d.cdc),
+        nombre: loteObj ? nombreLote(loteObj) : '',
+      });
+      if (!r?.ok) {
+        throw new Error(r?.error === 'NO_EXTENSION' || r?.error === 'origen no autorizado'
+          ? 'No se encontró la extensión Ekuatia Login 2.25 o más nueva. Actualizala en chrome://extensions.'
+          : mensajeDeError(r?.error));
+      }
+      setAviso(r.enPagina
+        ? `Se mandaron ${r.total} factura(s) a Marangatu: se están tildando en Imputar Comprobantes. Cuando termine, revisá y apretá el botón de imputar.`
+        : r.hayMarangatu
+          ? `Listo: ${r.total} factura(s) esperando en la extensión. En Marangatu entrá a Imputar Comprobantes y buscá el período: se tildan solas.`
+          : `Listo: ${r.total} factura(s) esperando en la extensión. Abrí Marangatu, entrá a Imputar Comprobantes y buscá el período: se tildan solas.`);
+    } catch (err) {
+      setError(err?.message || 'No se pudo mandar la lista a Marangatu.');
+    } finally {
+      setMarcando(false);
+    }
+  }
+
   async function copiarQuedaron() {
     const texto = activos.map((d) => d.cdc).join('\n');
     try {
@@ -831,8 +863,12 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
           <CheckCircle2 size={22} />
           <p>
             <strong>Revisión terminada: quedaron {activos.length} de {docs.length} facturas.</strong>
-            <small>{descartadas.length ? `${descartadas.length} descartada(s) abajo de la lista; se pueden restaurar. ` : ''}Lo próximo es marcar las que quedaron para imputar en Marangatu.</small>
+            <small>{descartadas.length ? `${descartadas.length} descartada(s) abajo de la lista; se pueden restaurar. ` : ''}«Marcar en Marangatu» tilda las que quedaron en Imputar Comprobantes (y destilda las descartadas). El botón de imputar lo apretás vos.</small>
           </p>
+          <button type="button" className="xml-btn primary" onClick={marcarEnMarangatu} disabled={!activos.length || marcando}>
+            {marcando ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
+            <span>Marcar en Marangatu ({activos.length})</span>
+          </button>
           <button type="button" className="xml-btn" onClick={copiarQuedaron} disabled={!activos.length}>
             <Copy size={15} />
             <span>Copiar CDCs</span>
