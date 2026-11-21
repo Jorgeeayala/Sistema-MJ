@@ -779,6 +779,11 @@ export const api = {
       const data = await request({ action: 'cdcSubirXml', loteId, cdc, contenido });
       return data;
     },
+    // Revisión en XML / KuDE: cambios = { cdc: 'queda' | 'descartada' | '' }.
+    guardarRevision: async (loteId, cambios) => {
+      const data = await request({ action: 'cdcGuardarRevision', loteId, cambios }, { retries: 1 });
+      return data;
+    },
     // Crea un lote nuevo en_cola con los CDCs reintentables del lote
     // (captcha_fallido / error_descarga). No descarga nada por sí solo.
     reintentarFallidos: async (loteId) => {

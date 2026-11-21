@@ -35,8 +35,11 @@ function cdcLimpiarNombre(valor) {
   return String(valor || '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CDC_NOMBRE_MAX);
 }
 const CDC_ITEMS_HEADERS = [
-  'Lote ID', 'CDC', 'Estado', 'Intentos', 'Error', 'XML Referencia', 'Actualizado En'
+  'Lote ID', 'CDC', 'Estado', 'Intentos', 'Error', 'XML Referencia', 'Actualizado En', 'Revision'
 ];
+// Revisión en XML / KuDE (col. 8 de ítems): '' sin revisar, 'queda' o
+// 'descartada'. Las que quedan se marcan después para imputar en Marangatu.
+const CDC_REVISIONES = ['', 'queda', 'descartada'];
 // La lista de lotes se cachea 60 s: abrir el panel dejaba de releer las
 // dos hojas enteras en cada apertura. Todo cambio de estado invalida.
 const CDC_LISTAR_CACHE_KEY = 'cdcListarLotesV1';
@@ -155,7 +158,7 @@ function handleCdcCrearLote(body, sessionUser) {
     ]);
 
     const filasItems = cdcs.map(function (cdc) {
-      return [loteId, cdc, 'pendiente', 0, '', '', ahora];
+      return [loteId, cdc, 'pendiente', 0, '', '', ahora, ''];
     });
     const inicio = itemsSheet.getLastRow() + 1;
     itemsSheet.getRange(inicio, 1, filasItems.length, CDC_ITEMS_HEADERS.length).setValues(filasItems);
@@ -285,7 +288,8 @@ function cdcLeerItems(itemsSheet) {
         estado: String(f[2]),
         intentos: Number(f[3]) || 0,
         error: String(f[4] || ''),
-        referencia: String(f[5] || '')
+        referencia: String(f[5] || ''),
+        revision: String(f[7] || '')
       };
     });
 }
@@ -531,7 +535,7 @@ function handleCdcReintentarFallidos(body, sessionUser) {
     ]);
 
     const filasItems = cdcs.map(function (cdc) {
-      return [loteId, cdc, 'pendiente', 0, '', '', ahora];
+      return [loteId, cdc, 'pendiente', 0, '', '', ahora, ''];
     });
     const inicio = itemsSheet.getLastRow() + 1;
     itemsSheet.getRange(inicio, 1, filasItems.length, CDC_ITEMS_HEADERS.length).setValues(filasItems);
@@ -648,10 +652,50 @@ function handleCdcObtenerItems(body) {
         estado: it.estado,
         intentos: it.intentos,
         error: it.error || '',
-        tieneXml: String(it.referencia || '').indexOf('drive:') === 0
+        tieneXml: String(it.referencia || '').indexOf('drive:') === 0,
+        revision: it.revision || ''
       };
     });
   return jsonResponse({ ok: true, loteId: loteId, items: items });
+}
+
+// Guarda la revisión hecha en XML / KuDE. body.cambios = { cdc: 'queda' |
+// 'descartada' | '' }. Solo toca la columna Revision de los ítems del lote.
+function handleCdcGuardarRevision(body) {
+  const loteId = String(body.loteId || '').slice(0, 80);
+  if (!loteId) throw new Error('Falta el ID del lote.');
+  const cambios = body.cambios && typeof body.cambios === 'object' ? body.cambios : null;
+  if (!cambios) throw new Error('No llegaron cambios de revisión.');
+  const claves = Object.keys(cambios);
+  if (!claves.length) return jsonResponse({ ok: true, guardados: 0 });
+  if (claves.length > CDC_MAX_POR_LOTE) throw new Error('Demasiados cambios de revisión.');
+  claves.forEach(function (c) {
+    if (!/^\d{44}$/.test(c)) throw new Error('CDC inválido en la revisión.');
+    if (CDC_REVISIONES.indexOf(String(cambios[c])) === -1) throw new Error('Estado de revisión inválido.');
+  });
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw new Error('El sistema está ocupado; se reintenta solo.');
+  try {
+    const itemsSheet = ensureCdcSheet(CDC_ITEMS_SHEET_NAME, CDC_ITEMS_HEADERS);
+    const filas = cdcLeerItems(itemsSheet).filter(function (it) { return it.loteId === loteId; });
+    if (!filas.length) throw new Error('No existe el lote indicado.');
+    // Los ítems de un lote se escriben juntos: se lee y escribe solo ese tramo.
+    const desde = filas[0].fila;
+    const hasta = filas[filas.length - 1].fila;
+    const rango = itemsSheet.getRange(desde, 8, hasta - desde + 1, 1);
+    const valores = rango.getValues();
+    let guardados = 0;
+    filas.forEach(function (it) {
+      if (!Object.prototype.hasOwnProperty.call(cambios, it.cdc)) return;
+      valores[it.fila - desde][0] = String(cambios[it.cdc]);
+      guardados += 1;
+    });
+    rango.setValues(valores);
+    return jsonResponse({ ok: true, guardados: guardados });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function handleCdcObtenerXml(body) {
@@ -677,7 +721,8 @@ function handleCdcAction(action, body, sessionUser, sessionRole) {
     cdcBorrarLote: [function () { return handleCdcBorrarLote(body); }, 'CDC_BORRAR_ERROR'],
     cdcSubirXml: [function () { return handleCdcSubirXml(body); }, 'CDC_SUBIR_XML_ERROR'],
     cdcObtenerItems: [function () { return handleCdcObtenerItems(body); }, 'CDC_OBTENER_ITEMS_ERROR'],
-    cdcObtenerXml: [function () { return handleCdcObtenerXml(body); }, 'CDC_OBTENER_XML_ERROR']
+    cdcObtenerXml: [function () { return handleCdcObtenerXml(body); }, 'CDC_OBTENER_XML_ERROR'],
+    cdcGuardarRevision: [function () { return handleCdcGuardarRevision(body); }, 'CDC_REVISION_ERROR']
   };
   const route = Object.prototype.hasOwnProperty.call(routes, action) ? routes[action] : null;
   if (!route) return null;

@@ -256,3 +256,47 @@
   flex: 1 1 100%;
   justify-content: center;
 }
+
+/* --- Revisión del lote: Queda / Descartar / Deshacer --------------------- */
+.xml-revision-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  background: var(--rx-surface); border: 1px solid var(--rx-line);
+  border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;
+}
+.xml-revision-bar kbd {
+  font: inherit; font-size: var(--rx-fs-2xs); font-weight: 700; line-height: 1;
+  border: 1px solid currentColor; border-radius: 4px; padding: 2px 5px; opacity: .7;
+}
+.xml-btn.xml-rev-queda { color: var(--rx-green); border-color: var(--rx-green); }
+.xml-btn.xml-rev-queda.is-on { background: var(--rx-green); color: #fff; }
+.xml-btn.xml-rev-queda:not(:disabled):hover { border-color: var(--rx-green); }
+.xml-btn.xml-rev-descartar { color: var(--rx-red); border-color: var(--rx-red); }
+.xml-btn.xml-rev-descartar:not(:disabled):hover { border-color: var(--rx-red); }
+.xml-rev-etiqueta { font-weight: 700; color: var(--rx-red); font-size: var(--rx-fs-sm); }
+.xml-rev-estado {
+  margin-left: auto; color: var(--rx-muted); font-size: var(--rx-fs-2xs); font-weight: 600;
+  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center;
+}
+.xml-rev-estado .mal { color: var(--rx-red); }
+.xml-list li.is-queda .xml-list-main > svg { color: var(--rx-green); }
+.xml-rev-pill {
+  justify-self: start; border-radius: 999px; padding: 1px 8px; margin-top: 2px;
+  font-size: var(--rx-fs-2xs); font-weight: 700; background: var(--rx-green); color: #fff;
+}
+.xml-descartadas { margin-top: 14px; border-top: 1px dashed var(--rx-line); padding-top: 12px; }
+.xml-descartadas h3 { margin: 0 0 8px; font-size: var(--rx-fs-md); font-weight: 700; color: var(--rx-red); }
+.xml-descartadas .xml-list li { opacity: .78; border-style: dashed; }
+.xml-descartadas .xml-list li.is-active { opacity: 1; }
+.xml-descartadas .xml-list-main > svg { color: var(--rx-red); }
+.xml-btn.xml-restaurar { margin: 6px 8px 6px 0; padding: 6px 10px; align-self: center; }
+.xml-rev-fin {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  border: 1px solid var(--rx-green); background: var(--rx-brand-soft);
+  border-radius: 12px; padding: 12px 14px; margin: 0 0 12px;
+}
+.xml-rev-fin svg { color: var(--rx-green); flex-shrink: 0; }
+.xml-rev-fin p { margin: 0; flex: 1 1 260px; font-size: var(--rx-fs-sm); }
+.xml-rev-fin small { display: block; color: var(--rx-muted); font-size: var(--rx-fs-2xs); }
+@media (max-width: 640px) {
+  .xml-rev-estado { margin-left: 0; flex-basis: 100%; }
+}

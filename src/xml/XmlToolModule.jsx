@@ -2,18 +2,24 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   FileCode2,
+  FileX2,
   Loader2,
   Printer,
   RefreshCw,
+  RotateCcw,
   Trash2,
+  Undo2,
   X,
   Zap,
 } from 'lucide-react';
+import useRevision from './useRevision';
 import { parseXmlToKudeMultiple } from './utils/xmlParser';
 import { KudeDocument } from './components/KudeDocument';
 import { api } from '../api';
@@ -138,7 +144,20 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
   const [alRegistro, setAlRegistro] = useState(null); // File[] a pasar a Comprobantes
   const fileInputRef = useRef(null);
 
-  const selected = docs.find((d) => d.id === selectedId) || docs[0] || null;
+  // --- Revisión: Queda / Descartar ------------------------------------
+  // Las descartadas salen de la lista principal y van a su propio bloque;
+  // la navegación, «Imprimir todo» y «Pasar a Comprobantes» usan solo las
+  // que quedan en juego.
+  const revision = useRevision();
+  const est = revision.estados;
+  const activos = docs.filter((d) => est[d.cdc] !== 'descartada');
+  const descartadas = docs.filter((d) => est[d.cdc] === 'descartada');
+  const sinRevisar = activos.filter((d) => !est[d.cdc]).length;
+  const revisadas = docs.length - sinRevisar;
+  const revisionTerminada = docs.length > 0 && sinRevisar === 0;
+
+  const selected = docs.find((d) => d.id === selectedId) || activos[0] || docs[0] || null;
+  const viendoDescartada = !!selected && est[selected.cdc] === 'descartada';
 
   useEffect(() => {
     if (!selectedId) return;
@@ -147,20 +166,64 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
   }, [selectedId]);
 
   // --- Visualizador: navegación entre facturas (botones y teclado) ---
-  const selIndex = selected ? docs.findIndex((d) => d.id === selected.id) : -1;
+  const selIndex = selected ? activos.findIndex((d) => d.id === selected.id) : -1;
   const irA = (idx) => {
-    if (docs.length > 0) setSelectedId(docs[((idx % docs.length) + docs.length) % docs.length].id);
+    if (activos.length > 0) setSelectedId(activos[((idx % activos.length) + activos.length) % activos.length].id);
   };
-  const verAnterior = () => irA(selIndex - 1);
+  const verAnterior = () => irA(selIndex < 0 ? activos.length - 1 : selIndex - 1);
   const verSiguiente = () => irA(selIndex + 1);
+
+  // Marca la factura en pantalla y pasa a la próxima sin revisar.
+  function decidir(estado) {
+    if (!selected) return;
+    const cdc = selected.cdc;
+    const idx = Math.max(0, activos.findIndex((d) => d.id === selected.id));
+    revision.marcar(cdc, estado);
+    const nuevos = { ...est, [cdc]: estado };
+    const orden = [...activos.slice(idx + 1), ...activos.slice(0, idx)];
+    const proxima = orden.find((d) => !nuevos[d.cdc]);
+    if (proxima) { setSelectedId(proxima.id); return; }
+    if (estado === 'descartada' || viendoDescartada) {
+      const resto = activos.filter((d) => d.cdc !== cdc);
+      const destino = resto[idx] || resto[idx - 1] || resto[0];
+      if (destino) setSelectedId(destino.id);
+    }
+  }
+  function restaurar(doc) {
+    revision.marcar(doc.cdc, '');
+    setSelectedId(doc.id);
+  }
+  function deshacerRevision() {
+    const cdc = revision.deshacer();
+    const doc = cdc ? docs.find((d) => d.cdc === cdc) : null;
+    if (doc) setSelectedId(doc.id);
+  }
+  async function copiarQuedaron() {
+    const texto = activos.map((d) => d.cdc).join('\n');
+    try {
+      await navigator.clipboard.writeText(texto);
+      setAviso(`Se copiaron ${activos.length} CDC(s) de las facturas que quedaron.`);
+    } catch {
+      setError('No se pudo copiar al portapapeles.');
+    }
+  }
 
   useEffect(() => {
     const onKey = (e) => {
-      if (printing) return;
+      if (printing || alRegistro) return;
       const tag = (e.target && e.target.tagName) || '';
-      if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
-      if (e.key === 'ArrowLeft') { e.preventDefault(); verAnterior(); }
-      if (e.key === 'ArrowRight') { e.preventDefault(); verSiguiente(); }
+      if (/INPUT|TEXTAREA|SELECT/.test(tag) || e.target?.isContentEditable) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); verAnterior(); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); verSiguiente(); return; }
+      if (!docs.length || e.altKey || e.metaKey) return;
+      const k = e.key.toLowerCase();
+      if (e.ctrlKey) {
+        if (k === 'z') { e.preventDefault(); deshacerRevision(); }
+        return;
+      }
+      if (k === 'q') { e.preventDefault(); decidir('queda'); }
+      else if (k === 'd' || e.key === 'Delete') { e.preventDefault(); decidir('descartada'); }
+      else if (k === 'r' && viendoDescartada) { e.preventDefault(); restaurar(selected); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -176,6 +239,9 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
   const sesionRestauradaRef = useRef(false);
   const procesarRef = useRef(null);
   useEffect(() => { procesarRef.current = procesarTextos; });
+  const cargarRevisionRef = useRef(revision.cargar);
+  useEffect(() => { cargarRevisionRef.current = revision.cargar; });
+  const [subida, setSubida] = useState(null); // XML de la descarga directa → sistema
   const [actualizando, setActualizando] = useState(false);
   const railItemRefs = useRef({});
   const contenidosCacheRef = useRef(new Map());
@@ -343,6 +409,11 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       if (r.cargados > 0) {
         setSesionExpiraEn(reg.expiraEn);
         setAviso(`Sesión recuperada: ${r.cargados} factura(s) que estaban guardadas en este equipo.`);
+        // Eran de un lote: se retoma también su revisión.
+        if (reg.loteId) {
+          try { cargarRevisionRef.current(reg.loteId, await api.cdc.obtenerItems(reg.loteId)); }
+          catch { cargarRevisionRef.current(reg.loteId, []); }
+        }
       } else {
         await sesionBorrar();
       }
@@ -358,12 +429,13 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       const expiraEn = Date.now() + SESION_TTL_MS;
       const ok = await sesionGuardar({
         expiraEn,
+        loteId: revision.loteId,
         textos: docs.map((d) => ({ name: d.fileName, content: d.xmlRaw })),
       });
       if (ok) setSesionExpiraEn(expiraEn);
     }, 400);
     return () => clearTimeout(t);
-  }, [docs]);
+  }, [docs, revision.loteId]);
 
   // Vencimiento en pantalla: al expirar se descarta el guardado (lo que se
   // está viendo no se toca; simplemente ya no se recupera al salir).
@@ -413,7 +485,14 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       } else if (sinSubir > 0) {
         notas.push(`${sinSubir} descargado(s) aún no están subidos al sistema. Para lotes viejos, en la PC del worker: npm run cola -- --subir-lote=${loteSistemaSel}`);
       }
-      informarCarga(procesarTextos(textos), notas);
+      // Traer = abrir ese lote: la pantalla queda con sus facturas y su
+      // revisión (lo ya descartado sigue descartado).
+      if (textos.length) {
+        informarCarga(procesarTextos(textos, { reemplazar: true }), notas);
+        revision.cargar(loteSistemaSel, items);
+      } else {
+        informarCarga({ cargados: 0, duplicados: 0, rechazados: [] }, notas);
+      }
     } catch (err) {
       setError(err?.message || 'No se pudieron traer los XML del sistema.');
     }
@@ -441,8 +520,10 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       }
       if (est0.corriendo) throw new Error('Ya hay una descarga directa en curso en la extensión. Esperá a que termine.');
       let cdcs = Array.isArray(cdcsEntrada) ? cdcsEntrada : null;
+      let itemsLote = [];
       if (!cdcs) {
         const items = await api.cdc.obtenerItems(loteId);
+        itemsLote = items;
         const enPantalla = new Set(loteNuevo ? [] : docs.map((d) => d.cdc));
         cdcs = [...new Set(items.map((i) => i.cdc).filter((c) => /^\d{44}$/.test(c) && !enPantalla.has(c)))];
       }
@@ -472,6 +553,8 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       if (cdcsParaBajar.length === 0) {
         const notasCache = [`${textosPrevios.length} factura(s) recuperadas de la sesión local, sin gastar tokens.`];
         informarCarga(procesarTextos(textosPrevios, { reemplazar: loteNuevo }), notasCache);
+        revision.cargar(loteId, itemsLote);
+        void subirXmlsAlSistema(loteId, textosPrevios, itemsLote);
         return;
       }
       const inicio = await descargarDirectoPedir(cdcsParaBajar);
@@ -492,6 +575,10 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
         .map((r) => ({ name: `${r.cdc}.xml`, content: r.xml }))];
       // Todo el lote entra junto, recién ahora.
       procesarTextos(textos, { reemplazar: loteNuevo });
+      revision.cargar(loteId, itemsLote);
+      // Los XML se guardan en el lote del sistema en segundo plano: así se
+      // pueden volver a traer (otro día u otra PC) sin descargar de nuevo.
+      void subirXmlsAlSistema(loteId, textos, itemsLote);
       const fallidos = (resultados || []).filter((r) => !r.ok).length;
       const duracionSeg = (performance.now() - t0Directa) / 1000;
       const okItems = (resultados || []).filter((r) => r.ok);
@@ -510,6 +597,45 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       setError(err?.message || 'No se pudo completar la descarga directa.');
     } finally {
       setDirecta(null);
+    }
+  }
+
+  // Sube a Drive (vía Apps Script) los XML recién descargados que el lote
+  // todavía no tiene, de a 3 en paralelo. Si falla (p. ej. falta autorizar
+  // Drive), se avisa y se corta: la revisión sigue funcionando igual.
+  async function subirXmlsAlSistema(loteId, textos, items) {
+    const yaTienen = new Set((items || []).filter((i) => i.tieneXml).map((i) => i.cdc));
+    const delLote = new Set((items || []).map((i) => i.cdc));
+    const lista = [];
+    for (const t of textos || []) {
+      const m = String(t.name || '').match(/(\d{44})/) || String(t.content || '').match(/Id="(\d{44})"/);
+      const cdc = m && m[1];
+      if (cdc && delLote.has(cdc) && !yaTienen.has(cdc) && !lista.some((x) => x.cdc === cdc)) lista.push({ cdc, xml: t.content });
+    }
+    if (!lista.length) return;
+    let cursor = 0;
+    let hechos = 0;
+    let fallo = '';
+    setSubida({ hechos: 0, total: lista.length, error: '' });
+    const trabajar = async () => {
+      while (cursor < lista.length && !fallo) {
+        const it = lista[cursor];
+        cursor += 1;
+        try {
+          await api.cdc.subirXml(loteId, it.cdc, it.xml);
+          hechos += 1;
+          setSubida({ hechos, total: lista.length, error: '' });
+        } catch (err) {
+          fallo = err?.message || 'error desconocido';
+        }
+      }
+    };
+    await Promise.all([trabajar(), trabajar(), trabajar()]);
+    if (fallo) {
+      setSubida({ hechos, total: lista.length, error: fallo });
+    } else {
+      setSubida(null);
+      void actualizarLotesSistema();
     }
   }
 
@@ -693,16 +819,37 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
           Sesión guardada en este equipo · se borra sola en {Math.max(0, Math.ceil((sesionExpiraEn - ahoraTick) / 60000))} min. Lo que ves no se pierde si salís y volvés antes.
         </p>
       )}
+      {subida && (
+        <p className={`xml-sesion-chip ${subida.error ? 'xml-msg error' : ''}`} role="status">
+          {subida.error
+            ? `No se pudieron guardar los XML en el sistema (${subida.hechos} de ${subida.total}): ${subida.error}. La revisión funciona igual, pero para volver a traer el lote sin descargarlo de nuevo hace falta ejecutar una vez autorizarDriveCdc() en el Apps Script.`
+            : `Guardando los XML en el lote del sistema: ${subida.hechos} de ${subida.total}. Podés ir revisando mientras tanto.`}
+        </p>
+      )}
+      {revisionTerminada && (
+        <div className="xml-rev-fin" role="status">
+          <CheckCircle2 size={22} />
+          <p>
+            <strong>Revisión terminada: quedaron {activos.length} de {docs.length} facturas.</strong>
+            <small>{descartadas.length ? `${descartadas.length} descartada(s) abajo de la lista; se pueden restaurar. ` : ''}Lo próximo es marcar las que quedaron para imputar en Marangatu.</small>
+          </p>
+          <button type="button" className="xml-btn" onClick={copiarQuedaron} disabled={!activos.length}>
+            <Copy size={15} />
+            <span>Copiar CDCs</span>
+          </button>
+        </div>
+      )}
       {docs.length > 0 && (
         <div className="xml-explorer">
         <section className="xml-panel xml-rail">
           <div className="xml-list-head">
-            <h2>Documentos cargados ({docs.length})</h2>
+            <h2>Facturas ({activos.length})</h2>
             <button
               type="button"
               className="xml-btn primary xml-al-registro"
-              onClick={() => setAlRegistro(docs.map((d) => new File([d.xmlRaw], d.fileName || 'factura.xml', { type: 'text/xml' })))}
-              title="Pasar estas facturas al registro de comprobantes del cliente (con revisión)"
+              onClick={() => setAlRegistro(activos.map((d) => new File([d.xmlRaw], d.fileName || 'factura.xml', { type: 'text/xml' })))}
+              disabled={!activos.length}
+              title="Pasar estas facturas (sin las descartadas) al registro de comprobantes del cliente"
             >
               <FileCode2 size={14} />
               <span>Pasar a Comprobantes</span>
@@ -710,17 +857,17 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
             <button
               type="button"
               className="xml-btn ghost"
-              onClick={() => { setDocs([]); setSelectedId(null); setAviso(''); setError(''); }}
+              onClick={() => { setDocs([]); setSelectedId(null); setAviso(''); setError(''); revision.cargar('', []); }}
             >
               <Trash2 size={14} />
               <span>Vaciar</span>
             </button>
           </div>
           <ul className="xml-list">
-            {docs.map((doc) => (
-              <li key={doc.id} ref={(el) => { if (el) railItemRefs.current[doc.id] = el; }} className={selected?.id === doc.id ? 'is-active' : ''}>
+            {activos.map((doc) => (
+              <li key={doc.id} ref={(el) => { if (el) railItemRefs.current[doc.id] = el; }} className={`${selected?.id === doc.id ? 'is-active' : ''} ${est[doc.cdc] === 'queda' ? 'is-queda' : ''}`}>
                 <button type="button" className="xml-list-main" onClick={() => setSelectedId(doc.id)}>
-                  <FileCode2 size={17} />
+                  {est[doc.cdc] === 'queda' ? <CheckCircle2 size={17} /> : <FileCode2 size={17} />}
                   <span className="xml-list-text">
                     <strong>{doc.tipoDocumentoNombre} N° {doc.numeroCompleto}</strong>
                     <small>
@@ -744,31 +891,106 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
               </li>
             ))}
           </ul>
+          {descartadas.length > 0 && (
+            <div className="xml-descartadas">
+              <h3>Descartadas ({descartadas.length})</h3>
+              <ul className="xml-list">
+                {descartadas.map((doc) => (
+                  <li key={doc.id} ref={(el) => { if (el) railItemRefs.current[doc.id] = el; }} className={selected?.id === doc.id ? 'is-active' : ''}>
+                    <button type="button" className="xml-list-main" onClick={() => setSelectedId(doc.id)}>
+                      <FileX2 size={17} />
+                      <span className="xml-list-text">
+                        <strong>{doc.tipoDocumentoNombre} N° {doc.numeroCompleto}</strong>
+                        <small>{doc.emisor?.razonSocial} · {formatMoney(doc, doc.totales?.totalPagar)}</small>
+                      </span>
+                    </button>
+                    <button type="button" className="xml-btn xml-restaurar" onClick={() => restaurar(doc)} title="Volver a la lista de facturas">
+                      <RotateCcw size={14} />
+                      <span>Restaurar</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
 
       {selected ? (
         <section className="xml-kude-wrap">
           <div className="xml-viewer-bar">
-            <button type="button" className="xml-btn xml-nav" onClick={verAnterior} disabled={docs.length < 2} aria-label="Factura anterior">
+            <button type="button" className="xml-btn xml-nav" onClick={verAnterior} disabled={activos.length < 2 && !viendoDescartada} aria-label="Factura anterior">
               <ChevronLeft size={18} />
               <span>Anterior</span>
             </button>
             <div className="xml-viewer-info">
-              <strong>Factura {selIndex + 1} de {docs.length}</strong>
+              <strong>{viendoDescartada ? 'Factura descartada' : `Factura ${selIndex + 1} de ${activos.length}`}</strong>
               <small>{selected.tipoDocumentoNombre} N° {selected.numeroCompleto} · {formatMoney(selected, selected.totales?.totalPagar)}</small>
             </div>
             <button type="button" className="xml-btn primary xml-print-btn" onClick={() => { setPrintAll(false); setPrinting(true); }}>
               <Printer size={17} />
               <span>Imprimir</span>
             </button>
-            <button type="button" className="xml-btn" onClick={() => { setPrintAll(true); setPrinting(true); }} disabled={docs.length < 2}>
+            <button type="button" className="xml-btn" onClick={() => { setPrintAll(true); setPrinting(true); }} disabled={activos.length < 2}>
               <Printer size={15} />
               <span>Imprimir todo</span>
             </button>
-            <button type="button" className="xml-btn xml-nav" onClick={verSiguiente} disabled={docs.length < 2} aria-label="Factura siguiente">
+            <button type="button" className="xml-btn xml-nav" onClick={verSiguiente} disabled={activos.length < 2 && !viendoDescartada} aria-label="Factura siguiente">
               <span>Siguiente</span>
               <ChevronRight size={18} />
             </button>
+          </div>
+          <div className="xml-revision-bar">
+            {viendoDescartada ? (
+              <>
+                <span className="xml-rev-etiqueta">Descartada</span>
+                <button type="button" className="xml-btn xml-rev-queda" onClick={() => restaurar(selected)}>
+                  <RotateCcw size={15} />
+                  <span>Restaurar</span>
+                  <kbd>R</kbd>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={`xml-btn xml-rev-queda ${est[selected.cdc] === 'queda' ? 'is-on' : ''}`}
+                  onClick={() => decidir('queda')}
+                  title="La factura queda para imputar y pasa a la siguiente"
+                >
+                  <Check size={15} />
+                  <span>Queda</span>
+                  <kbd>Q</kbd>
+                </button>
+                <button
+                  type="button"
+                  className="xml-btn xml-rev-descartar"
+                  onClick={() => decidir('descartada')}
+                  title="Se descarta (se puede restaurar) y pasa a la siguiente"
+                >
+                  <X size={15} />
+                  <span>Descartar</span>
+                  <kbd>D</kbd>
+                </button>
+              </>
+            )}
+            <button type="button" className="xml-btn ghost" onClick={deshacerRevision} disabled={!revision.puedeDeshacer} title="Deshace la última marca">
+              <Undo2 size={15} />
+              <span>Deshacer</span>
+              <kbd>Ctrl+Z</kbd>
+            </button>
+            <span className="xml-rev-estado" role="status">
+              <span>Revisadas {revisadas} de {docs.length}</span>
+              <span>Quedan {activos.length}</span>
+              <span>Descartadas {descartadas.length}</span>
+              {revision.loteId && revision.guardado.estado === 'guardando' && <span>Guardando…</span>}
+              {revision.loteId && revision.guardado.estado === 'error' && (
+                <span className="mal" title={revision.guardado.error}>
+                  Sin guardar: {revision.guardado.error}{' '}
+                  <button type="button" className="xml-btn ghost" onClick={() => revision.reintentar()}>Reintentar</button>
+                </span>
+              )}
+              {!revision.loteId && docs.length > 0 && <span>Archivos sueltos: la revisión no se guarda</span>}
+            </span>
           </div>
           <div className="xml-kude-scroll">
             <KudeDocument document={selected} id="kude-screen-doc" />
@@ -808,7 +1030,7 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       {printing && selected && createPortal(
         <div className="xml-print">
           {printAll
-            ? docs.map((d) => (
+            ? activos.map((d) => (
               <div className="xml-print-page" key={d.id}>
                 <KudeDocument document={d} id={`kude-print-${d.id}`} />
               </div>

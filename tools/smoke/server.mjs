@@ -567,7 +567,33 @@ export async function handle(body) {
     case 'cdcObtenerItems': {
       const lote = cdcLotesSmoke.find((l) => l.loteId === body.loteId);
       const cdcs = lote ? lote.cdcs : ['01800281163001001000123412024011511234567890', '01800281163001001000123512024011511234567891', '01800281163001001000123612024011511234567892'];
-      return { ok: true, loteId: body.loteId, items: cdcs.map((cdc) => ({ cdc, estado: 'pendiente', tieneXml: false })) };
+      const rev = (lote && lote.revision) || {};
+      const xml = (lote && lote.xml) || {};
+      return { ok: true, loteId: body.loteId, items: cdcs.map((cdc) => ({ cdc, estado: xml[cdc] ? 'descargado' : 'pendiente', tieneXml: !!xml[cdc], revision: rev[cdc] || '' })) };
+    }
+    case 'cdcGuardarRevision': {
+      const lote = cdcLotesSmoke.find((l) => l.loteId === body.loteId);
+      if (!lote) return { ok: false, code: 'CDC_REVISION_ERROR', error: 'No existe el lote indicado.' };
+      lote.revision = { ...(lote.revision || {}) };
+      let guardados = 0;
+      for (const [cdc, estado] of Object.entries(body.cambios || {})) {
+        if (!lote.cdcs.includes(cdc)) continue;
+        if (estado) lote.revision[cdc] = estado; else delete lote.revision[cdc];
+        guardados += 1;
+      }
+      return { ok: true, guardados };
+    }
+    case 'cdcSubirXml': {
+      const lote = cdcLotesSmoke.find((l) => l.loteId === body.loteId);
+      if (!lote || !lote.cdcs.includes(body.cdc)) return { ok: false, code: 'CDC_SUBIR_XML_ERROR', error: 'Ese CDC no pertenece al lote indicado.' };
+      lote.xml = { ...(lote.xml || {}), [body.cdc]: String(body.contenido || '') };
+      return { ok: true, loteId: lote.loteId, cdc: body.cdc, referencia: 'drive:smoke' };
+    }
+    case 'cdcObtenerXml': {
+      const lote = cdcLotesSmoke.find((l) => l.loteId === body.loteId);
+      const contenido = lote && lote.xml && lote.xml[body.cdc];
+      if (!contenido) return { ok: false, code: 'CDC_OBTENER_XML_ERROR', error: 'Ese CDC todavía no tiene XML subido al sistema.' };
+      return { ok: true, cdc: body.cdc, nombre: `${body.cdc}.xml`, contenido };
     }
     case 'comprobantesImportar': {
       // SIN_IMPORTAR=1 simula un Apps Script anterior al CAMBIO-18.
