@@ -140,7 +140,9 @@ export function kudeADocumento(k) {
     concepto: '',
     facturas: '',
     forma_pago: '',
-    comprobante_asociado: '',
+    comprobante_asociado: (k.documentosAsociados || [])
+      .map((a) => [a.numeroCompleto || a.cdc || '', a.timbrado ? `timbrado ${a.timbrado}` : ''].filter(Boolean).join(' '))
+      .filter(Boolean).join(', ').slice(0, 40),
     confianza: k.parseErrors && k.parseErrors.length ? 'media' : 'alta',
     observaciones: (k.parseErrors || []).join(' '),
   };

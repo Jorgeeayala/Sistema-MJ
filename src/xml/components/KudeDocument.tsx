@@ -9,6 +9,7 @@ import {
 import { KudeDocumentData } from '../types/kude';
 import { KudeQrCode } from './KudeQrCode';
 import { formatParaguayDate } from '../utils/dateFormatter';
+import { formatCdc } from '../utils/xmlParser';
 
 interface KudeDocumentProps {
   document: KudeDocumentData;
@@ -290,6 +291,31 @@ export const KudeDocument: React.FC<KudeDocumentProps> = ({
               </span>
             )}
           </div>
+
+          {(doc.documentosAsociados?.length || doc.motivoEmision) && (
+            <div className="col-span-12 pt-0.5 border-t border-slate-200">
+              {doc.motivoEmision && (
+                <div>
+                  <span className="font-bold text-slate-900">Motivo de emisión:</span>{' '}
+                  <span className="text-slate-800">{doc.motivoEmision}</span>
+                </div>
+              )}
+              {doc.documentosAsociados?.map((a, i) => (
+                <div key={i}>
+                  <span className="font-bold text-slate-900">Documento asociado:</span>{' '}
+                  <span className="text-slate-800">
+                    {a.documentoDescripcion || a.tipoDescripcion}
+                    {a.numeroCompleto ? <> N° <span className="font-mono font-bold text-slate-950">{a.numeroCompleto}</span></> : null}
+                    {a.timbrado ? ` · Timbrado ${a.timbrado}` : ''}
+                    {a.fechaEmision ? ` · ${a.fechaEmision}` : ''}
+                  </span>
+                  {a.cdc && (
+                    <span className="block font-mono text-[9px] text-slate-600">CDC {formatCdc(a.cdc)}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {(doc.receptor.telefono || doc.receptor.email) && (
             <div className="col-span-12 flex gap-3 text-slate-600 text-[9px] pt-0.5 border-t border-slate-200">

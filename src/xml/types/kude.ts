@@ -68,6 +68,17 @@ export interface KudeTotales {
   tipoCambio?: number; // dTiCam
 }
 
+// Documento al que remite una nota de crédito / débito (grupo gCamDEAsoc).
+export interface KudeDocAsociado {
+  tipo: 'electronico' | 'impreso' | 'constancia' | 'otro';
+  tipoDescripcion: string; // Electrónico, Impreso, Constancia electrónica
+  documentoDescripcion?: string; // Factura, Nota de crédito... (impreso)
+  cdc?: string;
+  timbrado?: string;
+  numeroCompleto?: string; // 001-001-0000123
+  fechaEmision?: string;
+}
+
 export interface KudeDocumentData {
   id: string; // File ID or unique key
   fileName: string;
@@ -102,6 +113,10 @@ export interface KudeDocumentData {
   items: KudeItem[];
   totales: KudeTotales;
   
+  // Notas de crédito / débito: documento(s) asociado(s) y motivo
+  documentosAsociados?: KudeDocAsociado[];
+  motivoEmision?: string;
+
   // Observaciones & Informaciones adicionales
   observaciones?: string;
   fechaFirmaDigital?: string;

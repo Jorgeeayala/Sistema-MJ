@@ -688,6 +688,9 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
                     <small>
                       {doc.emisor?.razonSocial} → {doc.receptor?.razonSocial} · {doc.fechaEmision} · {formatMoney(doc, doc.totales?.totalPagar)}
                     </small>
+                    {doc.documentosAsociados?.length ? (
+                      <small>Asociado: {doc.documentosAsociados.map((a) => a.numeroCompleto || a.cdc || a.tipoDescripcion).join(', ')}</small>
+                    ) : null}
                     <small className="xml-cdc">CDC {doc.cdcFormatted || doc.cdc}</small>
                   </span>
                 </button>

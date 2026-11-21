@@ -1,4 +1,5 @@
 import {
+  KudeDocAsociado,
   KudeDocumentData,
   KudeItem,
   KudeEmisor,
@@ -139,6 +140,41 @@ export function getTipoDocumentoNombre(code: string): string {
     default:
       return 'DOCUMENTO TRIBUTARIO ELECTRÓNICO (KuDE)';
   }
+}
+
+/**
+ * Documentos asociados (gCamDEAsoc) de una nota de crédito / débito. Si es
+ * electrónico, el número sale del CDC: posiciones 12-14 establecimiento,
+ * 15-17 punto de expedición, 18-24 número (manual técnico SIFEN).
+ */
+export function parseDocumentosAsociados(doc: Document | Element): KudeDocAsociado[] {
+  return findElements(doc, 'gCamDEAsoc').map((g) => {
+    const cod = getTagText(g, 'iTipDocAso');
+    const tipo: KudeDocAsociado['tipo'] =
+      cod === '1' ? 'electronico' : cod === '2' ? 'impreso' : cod === '3' ? 'constancia' : 'otro';
+    const cdc = getTagText(g, 'dCdCDERef').replace(/\D/g, '');
+    const est = getTagText(g, 'dEstDocAso');
+    const pun = getTagText(g, 'dPExpDocAso');
+    const num = getTagText(g, 'dNumDocAso');
+    let numeroCompleto = '';
+    if (est && pun && num) {
+      numeroCompleto = `${est.padStart(3, '0')}-${pun.padStart(3, '0')}-${num.padStart(7, '0')}`;
+    } else if (cdc.length === 44) {
+      numeroCompleto = `${cdc.slice(11, 14)}-${cdc.slice(14, 17)}-${cdc.slice(17, 24)}`;
+    }
+    const fecha = getTagText(g, 'dFecEmiDI');
+    return {
+      tipo,
+      tipoDescripcion:
+        getTagText(g, 'dDesTipDocAso') ||
+        (tipo === 'electronico' ? 'Electrónico' : tipo === 'impreso' ? 'Impreso' : tipo === 'constancia' ? 'Constancia electrónica' : 'Otro'),
+      documentoDescripcion: getTagText(g, 'dDTipIDAso') || getTagText(g, 'dDTipoDocAso') || undefined,
+      cdc: cdc || undefined,
+      timbrado: getTagText(g, 'dNTimDI') || undefined,
+      numeroCompleto: numeroCompleto || undefined,
+      fechaEmision: fecha ? formatParaguayDate(fecha, false) : undefined,
+    };
+  });
 }
 
 export function parseXmlToKude(
@@ -574,6 +610,10 @@ function parseSifenXml(
     getTagText(doc, 'dInfAdic') || getTagText(doc, 'dObs');
   const fechaFirma = getTagText(doc, 'dFecFirma');
 
+  // Nota de crédito (gCamNCDE) / débito: motivo y documento(s) asociado(s)
+  const asociados = parseDocumentosAsociados(doc);
+  const motivoEmision = getTagText(doc, 'dDesMotEmi');
+
   return {
     id: `kude-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
     fileName,
@@ -597,6 +637,8 @@ function parseSifenXml(
     receptor,
     items,
     totales,
+    documentosAsociados: asociados.length ? asociados : undefined,
+    motivoEmision: motivoEmision || undefined,
     observaciones: observaciones || undefined,
     fechaFirmaDigital: fechaFirma || undefined,
   };
