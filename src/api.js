@@ -755,6 +755,7 @@ export const api = {
         loteLocalId: lote.id,
         fuente: lote.fuente,
         cdcs: lote.cdcs,
+        nombre: lote.nombre || '',
       });
       return data.lote || null;
     },

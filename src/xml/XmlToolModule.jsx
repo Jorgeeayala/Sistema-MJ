@@ -106,13 +106,26 @@ function motivoRechazo(doc) {
   return '';
 }
 
+// Nombre visible del lote: el que se le puso en Marangatu o, si no tiene,
+// la fecha y hora de creación («Lote 21/11 14:30»).
+function nombreLote(l) {
+  if (l.nombre) return l.nombre;
+  const f = new Date(l.creadoEn || '');
+  if (Number.isNaN(f.getTime())) return l.loteId;
+  const dos = (n) => String(n).padStart(2, '0');
+  return `Lote ${dos(f.getDate())}/${dos(f.getMonth() + 1)} ${dos(f.getHours())}:${dos(f.getMinutes())}`;
+}
+
 function formatMoney(doc, val) {
   const n = Number(val) || 0;
   if (doc.totales?.moneda === 'PYG') return `₲ ${Math.round(n).toLocaleString('es-PY')}`;
   return `US$ ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-export default function XmlToolModule({ withDesktopSidebar = false }) {
+// loteAuto: lote recién creado en Marangatu ({ loteId, nombre, key }). Se
+// elige y se descarga solo; onLoteAutoTomado avisa a la app que ya se tomó.
+// lotesVersion cambia cuando la app registró lotes nuevos: se refresca la lista.
+export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = null, onLoteAutoTomado, lotesVersion = 0 }) {
   const [docs, setDocs] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [procesando, setProcesando] = useState(false);
@@ -171,11 +184,13 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
   // Núcleo de carga: recibe textos XML ya leídos (de archivos locales o
   // traídos del sistema) y aplica siempre la misma validación. Devuelve
   // el resumen para que cada entrada informe a su manera.
-  function procesarTextos(textos) {
+  // reemplazar: la pantalla queda solo con estos (un lote nuevo no se mezcla
+  // con las facturas que había antes).
+  function procesarTextos(textos, { reemplazar = false } = {}) {
     const aceptados = [];
     const rechazados = [];
     let duplicados = 0;
-    const cdcsVistos = new Set(docs.map((d) => d.cdc));
+    const cdcsVistos = new Set(reemplazar ? [] : docs.map((d) => d.cdc));
 
     for (const file of textos) {
       try {
@@ -211,7 +226,10 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
       }
     }
 
-    if (aceptados.length > 0) {
+    if (reemplazar) {
+      setDocs(aceptados);
+      setSelectedId(aceptados[0]?.id ?? null);
+    } else if (aceptados.length > 0) {
       setDocs((prev) => [...prev, ...aceptados]);
       setSelectedId(aceptados[0].id);
     }
@@ -281,6 +299,32 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
   }
 
   useEffect(() => { actualizarLotesSistema(); }, []);
+
+  // La app registró lotes nuevos (creados en Marangatu): refrescar la lista.
+  const lotesVersionRef = useRef(lotesVersion);
+  useEffect(() => {
+    if (lotesVersionRef.current === lotesVersion) return;
+    lotesVersionRef.current = lotesVersion;
+    if (!loteAuto) actualizarLotesSistema();
+  }, [lotesVersion, loteAuto]);
+
+  // Lote recién creado en Marangatu: se elige y se descarga entero, sin
+  // tocar ningún botón.
+  const descargarRef = useRef(null);
+  useEffect(() => { descargarRef.current = descargarDirecta; });
+  const loteAutoTomadoRef = useRef('');
+  useEffect(() => {
+    if (!loteAuto?.loteId || loteAutoTomadoRef.current === loteAuto.key) return;
+    loteAutoTomadoRef.current = loteAuto.key;
+    onLoteAutoTomado?.();
+    setLoteSistemaSel(loteAuto.loteId);
+    (async () => {
+      await actualizarLotesSistema();
+      await descargarRef.current?.(null, { loteId: loteAuto.loteId, loteNuevo: true });
+    })();
+    // Solo cuando llega un lote nuevo (key cambia con cada creación).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loteAuto?.key]);
 
   // Sesión local de trabajo (IndexedDB): guarda los XML en pantalla por
   // 30 minutos para recuperarlos al volver, sin red y sin tokens. Es una
@@ -380,8 +424,12 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
   // La extensión baja los XML de eKuatia por API y los entrega por el canal
   // externo, sin pasar por el worker ni por Drive. Acá se pide el trabajo,
   // se sigue el avance y al final los XML entran por la validación común.
-  async function descargarDirecta(cdcsEntrada) {
-    if (!loteSistemaSel || directa || trayendo || procesando) return;
+  // Las facturas se muestran recién cuando termina el lote entero, para
+  // revisarlas todas juntas. loteNuevo: lote recién creado en Marangatu; la
+  // pantalla queda solo con sus facturas.
+  async function descargarDirecta(cdcsEntrada, { loteId: loteIdParam, loteNuevo = false } = {}) {
+    const loteId = loteIdParam || loteSistemaSel;
+    if (!loteId || directa || trayendo || procesando) return;
     setError('');
     setAviso('');
     setDirecta({ hechos: 0, total: 0 });
@@ -394,12 +442,14 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
       if (est0.corriendo) throw new Error('Ya hay una descarga directa en curso en la extensión. Esperá a que termine.');
       let cdcs = Array.isArray(cdcsEntrada) ? cdcsEntrada : null;
       if (!cdcs) {
-        const items = await api.cdc.obtenerItems(loteSistemaSel);
-        const enPantalla = new Set(docs.map((d) => d.cdc));
+        const items = await api.cdc.obtenerItems(loteId);
+        const enPantalla = new Set(loteNuevo ? [] : docs.map((d) => d.cdc));
         cdcs = [...new Set(items.map((i) => i.cdc).filter((c) => /^\d{44}$/.test(c) && !enPantalla.has(c)))];
       }
       if (cdcs.length === 0) {
-        setAviso('Ese lote no tiene CDCs nuevos para descargar directo (ya están todos en pantalla).');
+        setAviso(loteNuevo
+          ? 'El lote todavía no aparece en el sistema. Tocá «Actualizar» en unos segundos y después «Descarga directa».'
+          : 'Ese lote no tiene CDCs nuevos para descargar directo (ya están todos en pantalla).');
         return;
       }
       // Caché primero: lo que ya esté en la sesión local se recupera sin
@@ -421,39 +471,27 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
       }
       if (cdcsParaBajar.length === 0) {
         const notasCache = [`${textosPrevios.length} factura(s) recuperadas de la sesión local, sin gastar tokens.`];
-        informarCarga(procesarTextos(textosPrevios), notasCache);
+        informarCarga(procesarTextos(textosPrevios, { reemplazar: loteNuevo }), notasCache);
         return;
       }
       const inicio = await descargarDirectoPedir(cdcsParaBajar);
       if (!inicio?.ok) throw new Error(mensajeDeError(inicio?.error) || 'La extensión no aceptó el trabajo.');
       setDirecta({ hechos: 0, total: cdcsParaBajar.length });
       cdcs = cdcsParaBajar;
-      // Cada XML se muestra apenas la extensión lo baja (no al final).
-      const yaMostrados = new Set();
-      const mostrarNuevos = (resultados) => {
-        const nuevos = (resultados || [])
-          .filter((r) => r.ok && r.xml && !yaMostrados.has(r.cdc))
-          .map((r) => { yaMostrados.add(r.cdc); return { name: `${r.cdc}.xml`, content: r.xml }; });
-        if (nuevos.length) procesarTextos(nuevos);
-      };
       let interrumpido = false;
       for (;;) {
         await new Promise((r) => setTimeout(r, 2500));
         const estado = await descargarDirectoEstado();
         if (!estado?.ok) throw new Error('Se perdió contacto con la extensión durante la descarga.');
         setDirecta({ hechos: estado.hechos || 0, total: estado.total || cdcs.length, detalle: estado.corriendo ? estado.detalle || '' : '' });
-        if (estado.hechos > yaMostrados.size) {
-          const parcial = await descargarDirectoResultados();
-          mostrarNuevos(parcial && parcial.resultados);
-        }
         if (!estado.corriendo) { interrumpido = !!estado.interrumpido; break; }
       }
       const { resultados } = await descargarDirectoResultados();
-      mostrarNuevos(resultados);
       const textos = [...textosPrevios, ...(resultados || [])
         .filter((r) => r.ok && r.xml)
         .map((r) => ({ name: `${r.cdc}.xml`, content: r.xml }))];
-      if (textosPrevios.length) procesarTextos(textosPrevios);
+      // Todo el lote entra junto, recién ahora.
+      procesarTextos(textos, { reemplazar: loteNuevo });
       const fallidos = (resultados || []).filter((r) => !r.ok).length;
       const duracionSeg = (performance.now() - t0Directa) / 1000;
       const okItems = (resultados || []).filter((r) => r.ok);
@@ -595,7 +633,7 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
                 >
                   {lotesSistema.map((l) => (
                     <option key={l.loteId} value={l.loteId}>
-                      {l.loteId} · {l.descargados}/{l.totalItems ?? l.total} descargados
+                      {nombreLote(l)} · {l.totalItems ?? l.total} facturas
                     </option>
                   ))}
                 </select>
@@ -611,7 +649,7 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
               {trayendo ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
               <span>{trayendo ? 'Trayendo…' : 'Traer XML del lote'}</span>
             </button>
-            <button type="button" className="xml-btn" onClick={() => descargarDirecta()} disabled={!!directa || trayendo || actualizando || !loteSistemaSel} title="La extensión descarga los XML de eKuatia por API directa, sin worker ni Drive">
+            <button type="button" className="xml-btn" onClick={() => descargarDirecta(null)} disabled={!!directa || trayendo || actualizando || !loteSistemaSel} title="La extensión descarga los XML de eKuatia por API directa, sin worker ni Drive">
               {directa ? <Loader2 size={16} className="spin" /> : <Zap size={15} />}
               <span>{directa ? `Descargando… ${directa.hechos}/${directa.total || '…'}` : 'Descarga directa'}</span>
             </button>
@@ -630,7 +668,7 @@ export default function XmlToolModule({ withDesktopSidebar = false }) {
               <div className="xml-progreso-bar">
                 <div style={{ width: `${directa.total ? Math.min(100, Math.round(100 * directa.hechos / Math.max(1, directa.total))) : 4}%` }} />
               </div>
-              <small>{directa.detalle ? `Ahora: ${directa.detalle}. ` : ''}Cada factura aparece abajo apenas se descarga. Dejá esta pestaña abierta.</small>
+              <small>{directa.detalle ? `Ahora: ${directa.detalle}. ` : ''}Las facturas aparecen todas juntas cuando termina el lote. Dejá esta pestaña abierta.</small>
             </div>
           ) : loteSelObj && (
             <div className="xml-progreso" role="status">

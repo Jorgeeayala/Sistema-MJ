@@ -50,11 +50,13 @@
     cancelarRecorrido: 'Cancelar recorrido',
     limpiar: 'Limpiar',
     crearLote: 'Crear lote',
+    nombreLote: 'Nombre del lote (opcional)',
     sinMarcados: 'No hay CDCs marcados.',
     copiadosOk: (n) => `✅ ${n} CDC(s) copiados.`,
     errorCopiar: 'No se pudo copiar; revisá el permiso del portapapeles.',
     confirmarLimpiar: '¿Limpiar todos los CDCs marcados?',
-    loteCreado: (n) => `✅ Lote creado con ${n} CDC(s).\nQuedó guardado en la extensión: se registra en el sistema cuando Control Clientes sincronice los lotes. La selección se limpió.`,
+    loteCreado: (n, nombre) => `Lote ${nombre ? `«${nombre}» ` : ''}creado con ${n} CDC(s). Abriendo Control Clientes para descargarlo…`,
+    loteCreadoSinApp: (n) => `Lote creado con ${n} CDC(s), pero no pude abrir Control Clientes. Abrilo vos: el lote se descarga solo al entrar.`,
     loteError: (detalle) => `No se pudo crear el lote: ${detalle}`,
     confirmarTodas: (n) => `Se van a recorrer las ${n} página(s), marcando todos los CDC, y volver a la página 1. ¿Seguir?`,
     sinTotalPaginas: 'No pude leer cuántas páginas tiene el resultado. Probá con el maestro de cada página.',
@@ -98,6 +100,8 @@
     #eku-cdc-barra button:hover { background: #e8f2fd; }
     #eku-cdc-barra button:disabled { opacity: .55; cursor: default; }
     #eku-cdc-barra .eku-cdc-fuente { margin-left: auto; font-size: 11px; color: ${CONFIG_VISUAL.colorTextoSuave}; }
+    #eku-cdc-barra .eku-cdc-nombre { border: 1px solid #8db8e8; border-radius: 6px; padding: 4px 8px; font-size: 13px; width: 210px; color: ${CONFIG_VISUAL.colorTextoBarra}; background: #fff; }
+    #eku-cdc-barra .eku-cdc-nombre:focus { outline: 2px solid ${CONFIG_VISUAL.colorAcento}; outline-offset: 0; }
     #eku-cdc-barra .eku-cdc-estado { font-size: 12px; color: ${CONFIG_VISUAL.colorAcento}; }
   `;
   document.head.appendChild(style);
@@ -114,6 +118,7 @@
       <button type="button" data-cdc-accion="copiar">${TEXTOS.copiar}</button>
       <button type="button" data-cdc-accion="todas">${TEXTOS.marcarTodas}</button>
       <button type="button" data-cdc-accion="limpiar">${TEXTOS.limpiar}</button>
+      <input type="text" class="eku-cdc-nombre" data-cdc-ui="nombre" maxlength="60" placeholder="${TEXTOS.nombreLote}" aria-label="${TEXTOS.nombreLote}">
       <button type="button" data-cdc-accion="lote">${TEXTOS.crearLote}</button>
       <span class="eku-cdc-estado" data-cdc-ui="estado"></span>
       <span class="eku-cdc-fuente">${TEXTOS.nombreFuente}</span>`;
@@ -123,6 +128,14 @@
     barra.querySelector('[data-cdc-accion="limpiar"]').addEventListener('click', accionLimpiar);
     barra.querySelector('[data-cdc-accion="lote"]').addEventListener('click', accionCrearLote);
     barra.querySelector('[data-cdc-accion="todas"]').addEventListener('click', accionMarcarTodas);
+    // Enter en el nombre = Crear lote. Las teclas no llegan a Marangatu
+    // (sus atajos o formularios no deben reaccionar mientras se escribe).
+    const nombre = barra.querySelector('[data-cdc-ui="nombre"]');
+    nombre.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); accionCrearLote(); }
+    });
+    nombre.addEventListener('keypress', (e) => e.stopPropagation());
     return barra;
   }
 
@@ -147,14 +160,28 @@
     catch { alert(TEXTOS.errorCopiar); }
   }
 
+  let creandoLote = false;
   async function accionCrearLote() {
+    if (creandoLote || recorriendo) return;
     const total = seleccion.cantidad();
     if (!total) { alert(TEXTOS.sinMarcados); return; }
-    const resp = await Lotes.crear({ fuente, cdcs: seleccion.lista() });
-    if (!resp.ok) { alert(TEXTOS.loteError(resp.error || 'error desconocido.')); return; }
-    await seleccion.limpiar();
-    escanear();
-    alert(TEXTOS.loteCreado(resp.total || total));
+    const barra = document.querySelector('[data-cdc-ui="barra"]');
+    const campoNombre = barra && barra.querySelector('[data-cdc-ui="nombre"]');
+    const nombre = campoNombre ? campoNombre.value.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    creandoLote = true;
+    try {
+      // Crea el lote y la extensión abre Control Clientes en XML / KuDE,
+      // donde se registra y se descarga solo.
+      const resp = await Lotes.crear({ fuente, cdcs: seleccion.lista(), nombre, abrirEnApp: true });
+      if (!resp.ok) { alert(TEXTOS.loteError(resp.error || 'error desconocido.')); return; }
+      await seleccion.limpiar();
+      if (campoNombre) campoNombre.value = '';
+      escanear();
+      ponerEstado(resp.appAbierta === false ? TEXTOS.loteCreadoSinApp(resp.total || total) : TEXTOS.loteCreado(resp.total || total, nombre));
+      setTimeout(() => ponerEstado(''), 12000);
+    } finally {
+      creandoLote = false;
+    }
   }
 
   async function accionLimpiar() {

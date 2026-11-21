@@ -42,6 +42,7 @@ import { construirPasosGuia } from './guia/pasosGuia';
 import SettingsHost from './components/SettingsHost';
 import { ClientsProvider, useClientsActions } from './context/ClientsContext';
 import BuscadorMarangatu from './components/BuscadorMarangatu';
+import useLotesCdcAuto from './cdc/useLotesCdcAuto';
 import { STORAGE_KEY_USER } from './config';
 import {
   FONT_SCALE_OPTIONS,
@@ -779,6 +780,29 @@ export default function App({
     if (mantener && tabActualRef.current === tab) return;
     tabChangeRef.current(tab);
   }, [setSettingsOpen]);
+
+  // ── Lotes CDC creados en Marangatu ──────────────────────────────────
+  // Se registran solos al abrir la app o al volver a su pestaña. El que el
+  // recolector pidió abrir va directo a XML / KuDE, que lo descarga.
+  const [loteAbrir, setLoteAbrir] = useState(null); // { loteId, nombre, total, key }
+  const [lotesCdcVersion, setLotesCdcVersion] = useState(0);
+  useLotesCdcAuto({
+    activo: authenticated && !readOnlyPreview && !mustChangePin,
+    onSincronizado: () => setLotesCdcVersion((v) => v + 1),
+    onAbrir: (lote) => {
+      if (uiMode !== 'executive') return;
+      setLoteAbrir({ ...lote, key: `${lote.loteId}-${Date.now()}` });
+    },
+  });
+  useEffect(() => {
+    if (!loteAbrir) return;
+    if (!year || !month) {
+      setAppNotice(`Lote ${loteAbrir.nombre ? `«${loteAbrir.nombre}» ` : ''}registrado: elegí un período y se abre en XML / KuDE para descargarlo.`);
+      return;
+    }
+    if (tabActualRef.current !== 'xml') handleGuiaNavigate('xml');
+  }, [loteAbrir, year, month, handleGuiaNavigate]);
+  const tomarLoteAbrir = useCallback(() => setLoteAbrir(null), []);
   const abrirGuia = useCallback(() => {
     setBuzonOpen(false);
     setAgenteOpen(false);
@@ -1374,6 +1398,9 @@ export default function App({
           isMobilePeriodNav={uiMode === 'executive' && isMobilePeriodNav}
           mobileTab={mobileTab}
           onMobileTabChange={handleMobileTabChange}
+          loteAbrir={loteAbrir}
+          onLoteAbrirTomado={tomarLoteAbrir}
+          lotesCdcVersion={lotesCdcVersion}
         />
         {agenteDisponible && (
           <Suspense fallback={null}>
@@ -1460,6 +1487,9 @@ function PeriodScreens({
   isMobilePeriodNav,
   mobileTab,
   onMobileTabChange,
+  loteAbrir,
+  onLoteAbrirTomado,
+  lotesCdcVersion,
 }) {
   const { reload } = useClientsActions();
 
@@ -1611,7 +1641,12 @@ function PeriodScreens({
     if (usePeriodTabs && mobileTab === 'xml') {
       return (
         <motion.div key={`xml-${year}-${month}`} variants={pageVariants} initial="initial" animate="animate" exit="exit">
-          <XmlToolModule withDesktopSidebar={!isMobilePeriodNav} />
+          <XmlToolModule
+            withDesktopSidebar={!isMobilePeriodNav}
+            loteAuto={loteAbrir}
+            onLoteAutoTomado={onLoteAbrirTomado}
+            lotesVersion={lotesCdcVersion}
+          />
         </motion.div>
       );
     }

@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.24
+
+- Lotes CDC directos: la barra del recolector suma un «Nombre del lote» opcional. «Crear lote» abre (o enfoca) Control Clientes, que registra el lote sola, entra a XML / KuDE y lo descarga entero antes de mostrar las facturas. Ya no hace falta Configuración → Sincronizar ni «Actualizar».
+
 ## Novedades 2.23
 
 - Descarga directa de XML: la app muestra cada factura apenas se baja y el paso en curso (captcha con segundos); si Chrome detiene la extensión a mitad de una descarga, se informa como interrumpida en vez de quedar «en curso».

@@ -26,8 +26,14 @@ const CDC_MAX_POR_LOTE = 1000;
 
 const CDC_LOTES_HEADERS = [
   'Lote ID', 'Lote Local ID', 'Creado En', 'Creado Por', 'Fuente',
-  'Estado', 'Total', 'Observaciones', 'Actualizado En'
+  'Estado', 'Total', 'Observaciones', 'Actualizado En', 'Nombre'
 ];
+// Nombre opcional que el usuario le pone al lote en Marangatu (col. 10).
+const CDC_NOMBRE_MAX = 60;
+
+function cdcLimpiarNombre(valor) {
+  return String(valor || '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CDC_NOMBRE_MAX);
+}
 const CDC_ITEMS_HEADERS = [
   'Lote ID', 'CDC', 'Estado', 'Intentos', 'Error', 'XML Referencia', 'Actualizado En'
 ];
@@ -109,7 +115,8 @@ function cdcBuscarPorLocalId(lotesSheet, localId) {
         creadoEn: filas[i][2] instanceof Date ? filas[i][2].toISOString() : String(filas[i][2]),
         fuente: String(filas[i][4]),
         estado: String(filas[i][5]),
-        total: Number(filas[i][6]) || 0
+        total: Number(filas[i][6]) || 0,
+        nombre: String(filas[i][9] || '')
       };
     }
   }
@@ -124,6 +131,7 @@ function handleCdcCrearLote(body, sessionUser) {
     ? body.fuente
     : 'FUENTE_CONSULTA_REGISTRADOS';
   const localId = String(body.loteLocalId || '').slice(0, 80);
+  const nombre = cdcLimpiarNombre(body.nombre);
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error('No se pudo obtener el lock para crear el lote.');
@@ -143,7 +151,7 @@ function handleCdcCrearLote(body, sessionUser) {
       '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
 
     lotesSheet.appendRow([
-      loteId, localId, ahora, String(sessionUser || ''), fuente, 'en_cola', cdcs.length, ''
+      loteId, localId, ahora, String(sessionUser || ''), fuente, 'en_cola', cdcs.length, '', ahora, nombre
     ]);
 
     const filasItems = cdcs.map(function (cdc) {
@@ -163,7 +171,8 @@ function handleCdcCrearLote(body, sessionUser) {
         creadoEn: ahora.toISOString(),
         fuente: fuente,
         estado: 'en_cola',
-        total: cdcs.length
+        total: cdcs.length,
+        nombre: nombre
       }
     });
   } finally {
@@ -213,6 +222,7 @@ function handleCdcListarLotes() {
       estado: String(f[5]),
       total: Number(f[6]) || 0,
       observaciones: String(f[7] || ''),
+      nombre: String(f[9] || ''),
       totalItems: p.totalItems,
       descargados: p.descargados,
       pendientes: p.pendientes,
@@ -257,7 +267,8 @@ function cdcLeerLotes(lotesSheet) {
         estado: String(f[5]),
         total: Number(f[6]) || 0,
         observaciones: String(f[7] || ''),
-        actualizadoEn: f[8] instanceof Date ? f[8].getTime() : Date.parse(f[8])
+        actualizadoEn: f[8] instanceof Date ? f[8].getTime() : Date.parse(f[8]),
+        nombre: String(f[9] || '')
       };
     });
 }
@@ -515,7 +526,8 @@ function handleCdcReintentarFallidos(body, sessionUser) {
       : 'FUENTE_CONSULTA_REGISTRADOS';
 
     lotesSheet.appendRow([
-      loteId, localId, ahora, String(sessionUser || ''), fuente, 'en_cola', cdcs.length, observacion, ahora
+      loteId, localId, ahora, String(sessionUser || ''), fuente, 'en_cola', cdcs.length, observacion, ahora,
+      loteOrigen.nombre ? cdcLimpiarNombre(loteOrigen.nombre + ' (reintento)') : ''
     ]);
 
     const filasItems = cdcs.map(function (cdc) {

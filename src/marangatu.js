@@ -145,17 +145,24 @@ export function descargarDirectoResultados() {
 // (api.cdc.crearLote) y confirma cada uno. Si algo falla a mitad de camino,
 // ese lote queda pendiente para el próximo intento (el backend además es
 // idempotente por loteLocalId). Resuelve { ok, sincronizados, error? }.
+// `registrados` lista cada lote con lo que devolvió el backend y si el
+// recolector pidió abrirlo en XML / KuDE (abrirEnApp).
 export async function sincronizarLotesCdc(registrar) {
   const r = await obtenerLotesCdcPendientes();
-  if (!r?.ok) return { ok: false, sincronizados: 0, error: r?.error || 'NO_EXTENSION' };
-  let sincronizados = 0;
+  if (!r?.ok) return { ok: false, sincronizados: 0, registrados: [], error: r?.error || 'NO_EXTENSION' };
+  const registrados = [];
   for (const lote of r.lotes || []) {
     const registrado = await registrar(lote);
-    if (!registrado?.loteId) return { ok: false, sincronizados, error: 'El backend no devolvió el lote registrado.' };
+    if (!registrado?.loteId) return { ok: false, sincronizados: registrados.length, registrados, error: 'El backend no devolvió el lote registrado.' };
     await confirmarLoteCdcSincronizado(lote.id, registrado.loteId);
-    sincronizados += 1;
+    registrados.push({
+      loteId: registrado.loteId,
+      nombre: registrado.nombre || lote.nombre || '',
+      total: registrado.total || lote.total || 0,
+      abrirEnApp: !!lote.abrirEnApp,
+    });
   }
-  return { ok: true, sincronizados };
+  return { ok: true, sincronizados: registrados.length, registrados };
 }
 
 // Pide bajar los formularios de IVA de un cliente. Con `periodos` (AAAA-MM) o

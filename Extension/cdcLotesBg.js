@@ -57,13 +57,53 @@ async function cdcCrearLoteLocal(msg, sender) {
     fuente,
     cdcs,
     total: cdcs.length,
+    nombre: String(msg.nombre || '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60),
+    // La app lo abre en XML / KuDE y lo descarga sola al registrarlo.
+    abrirEnApp: !!msg.abrirEnApp,
     estado: 'pendiente_sincronizar',
     // Solo la ruta, nunca la URL completa ni el token _cyp.
     pagina: (() => { try { return new URL(sender.tab.url).pathname; } catch { return ''; } })(),
   };
   pendientes.push(lote);
   await cdcGuardarPendientes(pendientes);
-  return { ok: true, loteId: lote.id, total: lote.total, estado: lote.estado };
+  let appAbierta;
+  if (lote.abrirEnApp) appAbierta = await cdcAbrirApp();
+  return { ok: true, loteId: lote.id, total: lote.total, estado: lote.estado, appAbierta };
+}
+
+// Origen de Control Clientes que habló último con la extensión: ahí se abre
+// la app cuando no hay ninguna pestaña suya.
+const CDC_APP_ORIGEN_KEY = 'cdcUltimaAppOrigenV1';
+const CDC_APP_ORIGEN_DEFECTO = 'https://mjsistema.vercel.app';
+
+async function cdcRecordarOrigenApp(origen) {
+  try {
+    const d = await chrome.storage.local.get(CDC_APP_ORIGEN_KEY);
+    if (d[CDC_APP_ORIGEN_KEY] !== origen) await chrome.storage.local.set({ [CDC_APP_ORIGEN_KEY]: origen });
+  } catch { /* sin storage: se usa el origen por defecto */ }
+}
+
+// Enfoca la pestaña de Control Clientes (la del último origen usado, si hay
+// varias) o abre una nueva. Al volver a estar visible, la app pide los
+// lotes pendientes, los registra y abre XML / KuDE con el nuevo.
+async function cdcAbrirApp() {
+  try {
+    const d = await chrome.storage.local.get(CDC_APP_ORIGEN_KEY);
+    const preferido = ALLOWED_APP_ORIGINS.has(d[CDC_APP_ORIGEN_KEY]) ? d[CDC_APP_ORIGEN_KEY] : CDC_APP_ORIGEN_DEFECTO;
+    const pestanas = (await chrome.tabs.query({})).filter((t) => {
+      try { return ALLOWED_APP_ORIGINS.has(new URL(t.url || '').origin); } catch { return false; }
+    });
+    const elegida = pestanas.find((t) => t.url.startsWith(preferido + '/')) || pestanas[0];
+    if (elegida) {
+      await chrome.tabs.update(elegida.id, { active: true });
+      try { await chrome.windows.update(elegida.windowId, { focused: true }); } catch { /* ventana cerrada */ }
+      return true;
+    }
+    await chrome.tabs.create({ url: preferido + '/' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function cdcConfirmarSincronizado(msg) {
@@ -113,6 +153,7 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.action === 'APP_CDC_LOTES_PENDIENTES') {
+    void cdcRecordarOrigenApp(origen);
     cdcLeerPendientes()
       .then((lotes) => sendResponse({ ok: true, lotes }))
       .catch(() => sendResponse({ ok: false, error: 'No se pudieron leer los lotes.' }));

@@ -120,6 +120,8 @@ function summarizeIvaDoc(doc) {
   );
 }
 
+// Lotes CDC registrados en esta corrida (AppsScript-CdcLotes.gs).
+const cdcLotesSmoke = [];
 // Buzón: avisos en memoria (mismo contrato que AppsScript-Avisos.gs).
 const avisos = [];
 // Sugerencias en memoria (mismo contrato que AppsScript-Sugerencias.gs).
@@ -544,9 +546,29 @@ export async function handle(body) {
     }
     // Lotes CDC (sólo lo que usa la pestaña XML / KuDE para la descarga directa).
     case 'cdcListarLotes':
-      return { ok: true, lotes: [{ loteId: 'CDC-PRUEBA-0001', estado: 'en_cola', totalItems: 3, descargados: 0, creado: new Date().toISOString() }] };
-    case 'cdcObtenerItems':
-      return { ok: true, loteId: body.loteId, items: ['01800281163001001000123412024011511234567890', '01800281163001001000123512024011511234567891', '01800281163001001000123612024011511234567892'].map((cdc) => ({ cdc, estado: 'pendiente', tieneXml: false })) };
+      return { ok: true, lotes: [...cdcLotesSmoke].reverse().map((l) => ({ ...l, totalItems: l.cdcs.length, descargados: 0, cdcs: undefined })).concat([{ loteId: 'CDC-PRUEBA-0001', estado: 'en_cola', totalItems: 3, descargados: 0, creado: new Date().toISOString() }]) };
+    case 'cdcCrearLote': {
+      // Mismo contrato que AppsScript-CdcLotes.gs (idempotente por loteLocalId).
+      const ya = cdcLotesSmoke.find((l) => l.localId === body.loteLocalId);
+      if (ya) return { ok: true, duplicado: true, lote: { ...ya, cdcs: undefined } };
+      const lote = {
+        loteId: `CDC-SMOKE-${String(cdcLotesSmoke.length + 2).padStart(4, '0')}`,
+        localId: String(body.loteLocalId || ''),
+        creadoEn: new Date().toISOString(),
+        fuente: body.fuente,
+        estado: 'en_cola',
+        total: (body.cdcs || []).length,
+        nombre: String(body.nombre || '').trim().slice(0, 60),
+        cdcs: body.cdcs || [],
+      };
+      cdcLotesSmoke.push(lote);
+      return { ok: true, lote: { ...lote, cdcs: undefined } };
+    }
+    case 'cdcObtenerItems': {
+      const lote = cdcLotesSmoke.find((l) => l.loteId === body.loteId);
+      const cdcs = lote ? lote.cdcs : ['01800281163001001000123412024011511234567890', '01800281163001001000123512024011511234567891', '01800281163001001000123612024011511234567892'];
+      return { ok: true, loteId: body.loteId, items: cdcs.map((cdc) => ({ cdc, estado: 'pendiente', tieneXml: false })) };
+    }
     case 'comprobantesImportar': {
       // SIN_IMPORTAR=1 simula un Apps Script anterior al CAMBIO-18.
       if (process.env.SIN_IMPORTAR) return { ok: false, code: 'UNKNOWN_ACTION', error: `Acción desconocida: ${action}` };

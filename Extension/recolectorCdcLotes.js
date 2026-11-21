@@ -12,7 +12,7 @@
   const Core = globalThis.EkuCdcCore;
   if (!Core || globalThis.EkuCdcLotes) return;
 
-  async function crear({ fuente, cdcs }) {
+  async function crear({ fuente, cdcs, nombre = '', abrirEnApp = false }) {
     const lista = (cdcs || []).filter((c) => Core.esCdcValido(c));
     if (!lista.length) return { ok: false, error: 'No hay CDCs marcados.' };
     if (!fuente) return { ok: false, error: 'No se reconoció la página de origen.' };
@@ -22,6 +22,8 @@
         action: 'CDC_CREAR_LOTE',
         fuente,
         cdcs: [...new Set(lista)],
+        nombre: String(nombre || '').slice(0, 60),
+        abrirEnApp: !!abrirEnApp,
       });
       return resp || { ok: false, error: 'La extensión no respondió.' };
     } catch {

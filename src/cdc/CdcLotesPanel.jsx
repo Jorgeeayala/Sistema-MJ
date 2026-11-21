@@ -243,7 +243,7 @@ export default function CdcLotesPanel() {
               return (
                 <li key={lote.loteId} style={{ border: '1px solid rgba(120,130,150,.35)', borderRadius: 10, padding: '10px 12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                    <strong>{lote.loteId}</strong>
+                    <strong>{lote.nombre || lote.loteId}</strong>
                     <span>{ESTADO_TEXTO[lote.estado] || lote.estado}</span>
                   </div>
                   <div style={{ fontSize: 13, opacity: .8, marginTop: 4 }}>
