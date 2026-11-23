@@ -58,6 +58,7 @@ original.
 | CAMBIO-24 | N° de comprobante con guiones automáticos y ceros completados (001001245 → 001-001-0000245); panel izquierdo que siempre entra en la pantalla | En prueba | No |
 | CAMBIO-25 | RUC sólo por la API de TuRuc: al cambiar el RUC se reemplaza el nombre, RUC con DV del padrón, estado de la consulta visible; sin cálculo propio del DV ni autocompletado local | En prueba | No |
 | CAMBIO-26 | Nombre → RUC: al escribir el nombre se buscan contribuyentes en TuRuc (aunque ya haya RUC); al elegir uno se actualizan nombre y RUC con DV; aviso si el nombre no corresponde al RUC | En prueba | No |
+| CAMBIO-27 | Facturas y recibos en dólares: el tipo de cambio se completa solo con la cotización de la DNIT del día anterior (compras: vendedor; ventas: comprador); editable, con botón «Usar». Apps Script nuevo `AppsScript-Cotizaciones.gs` | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -659,3 +660,22 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Escape no cierra el formulario.
   - Nombre sin elegir → aviso.
   - Cambiar el RUC después vuelve a poner el nombre del padrón.
+
+### CAMBIO-27 · Cotización de la DNIT del día anterior en comprobantes en dólares
+
+- **Antes** el tipo de cambio se cargaba siempre a mano.
+- **Ahora**, en factura, nota de crédito o recibo con **moneda Dólares** y fecha cargada, el «Tipo de cambio» se completa solo con la cotización publicada por la DNIT para el **día anterior** a la fecha del comprobante:
+  - **Compras** (recibido por el cliente): tipo de cambio **vendedor** (columna Venta).
+  - **Ventas** (emitido por el cliente): tipo de cambio **comprador** (columna Compra).
+  - Si la DNIT todavía no publicó ese día, se toma el último publicado (hasta 10 días hacia atrás) y se muestra la fecha usada.
+- Debajo de la casilla: «DNIT dd/mm/aaaa · vendedor: Gs. X». Si el valor de la casilla es distinto aparece **«Usar»** para ponerlo.
+- **No se pisa** un tipo de cambio escrito a mano, ni el de un comprobante guardado o leído de un documento. Sí se actualiza si era el automático y se cambia la fecha o Compra/Venta.
+- La casilla acepta decimales (6.425,09).
+- **Backend:** archivo nuevo `AppsScript-Cotizaciones.gs`, acción `cotizacionDolar { fecha }`, enrutada desde `AppsScript-Avisos.gs`.
+  - Lee las páginas mensuales «Tipos de cambios del mes de …» de dnit.gov.py. Reconoce el mes por el título, porque las direcciones no siguen un patrón.
+  - Meses cerrados: guardados para siempre en Script Properties. Mes en curso: 3 horas en caché, y se vuelve a leer si falta el día pedido.
+  - En el navegador cada fecha se recuerda (`cotizacionDnit.js`).
+- **Prueba hecha:**
+  - Parser con páginas simuladas idénticas a las de la DNIT: día anterior; cambio de mes (01/11 → 31/10); día no publicado → último publicado; fecha inválida.
+  - Formulario (Playwright, backend simulado): compra → vendedor; pasar a venta → comprador; valor a mano + cambio de fecha → no se pisa y aparece «Usar»; guardar y volver a abrir → se conserva, 0 consultas.
+

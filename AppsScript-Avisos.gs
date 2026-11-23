@@ -392,6 +392,12 @@ function handleAvisosAction(action, body, sessionUser, sessionRole) {
   if (String(action).indexOf('comprobantes') === 0 && typeof handleComprobantesAction === 'function') {
     return handleComprobantesAction(action, body, sessionUser, sessionRole);
   }
+  // Cotización del dólar de la DNIT (AppsScript-Cotizaciones.gs).
+  if (String(action).indexOf('cotizacion') === 0) {
+    return typeof handleCotizacionesAction === 'function'
+      ? handleCotizacionesAction(action, body, sessionUser, sessionRole)
+      : errorResponse('Falta el archivo Cotizaciones en el Apps Script.', 'COTIZ_SIN_MODULO');
+  }
   // Lotes de CDCs para bajar XML (AppsScript-CdcLotes.gs).
   if (String(action).indexOf('cdc') === 0 && typeof handleCdcAction === 'function') {
     return handleCdcAction(action, body, sessionUser, sessionRole);

@@ -466,6 +466,15 @@ export async function handle(body) {
       preferencias.set(session.user, p);
       return { ok: true, ...p };
     }
+    case 'cotizacionDolar': {
+      // Imita la tabla de la DNIT: el día anterior a la fecha (o hacia atrás).
+      if (process.env.COTIZ_FALLA) return { ok: false, code: 'COTIZ_ERROR', error: 'DNIT no responde' };
+      const f = new Date(String(body.fecha) + 'T12:00:00Z');
+      if (Number.isNaN(f.getTime())) return { ok: false, code: 'COTIZ_FECHA', error: 'Fecha inválida.' };
+      const ant = new Date(f.getTime() - 86400000);
+      const dia = ant.getUTCDate();
+      return { ok: true, encontrado: true, fecha: ant.toISOString().slice(0, 10), compra: 6400 + dia + 0.25, venta: 6420 + dia + 0.5, fuente: 'DNIT' };
+    }
     case 'comprobantesListar': {
       const ruc = String(body.ruc || '').replace(/\D/g, '');
       const registros = [...comprobantes.entries()].map(([k, lista]) => {

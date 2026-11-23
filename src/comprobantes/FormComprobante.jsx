@@ -10,6 +10,10 @@ import {
 } from './comprobantesCore.js';
 import { baseRuc, consultarRuc, recordarContribuyente } from './padronRuc.js';
 import NombrePadron from './NombrePadron';
+import { cotizacionDolar, tasaPara } from './cotizacionDnit.js';
+
+const fechaTexto = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+const gsDec = (n) => Number(n || 0).toLocaleString('es-PY', { maximumFractionDigits: 2 });
 
 const perTexto = (p) => {
   const [a, m] = String(p || '').split('-').map(Number);
@@ -105,6 +109,66 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     </small>
   ) : null;
 
+
+  // --- Cotización del dólar (DNIT) ----------------------------------------
+  // En dólares, con la fecha cargada, se pone sola la cotización publicada
+  // por la DNIT para el día anterior: compras al tipo de cambio vendedor,
+  // ventas al comprador. Se puede corregir a mano; si el tipo de cambio ya
+  // estaba cargado (comprobante guardado o leído) no se pisa: se ofrece.
+  const claveDe = (x) => (x.moneda === 'USD' && /^\d{4}-\d{2}-\d{2}$/.test(x.fecha || '') ? `${x.fecha}|${x.op === 'venta' ? 'venta' : 'compra'}` : '');
+  const claveCotiz = claveDe(c);
+  const [cotiz, setCotiz] = useState(null); // { clave, estado: 'buscando'|'ok'|'no'|'error', dato, tasa }
+  const cotizAplicadaRef = useRef(Number(inicial.cambio) > 0 ? claveDe(inicial) : '');
+  const autoCambioRef = useRef(0);
+
+  useEffect(() => {
+    const clave = claveCotiz;
+    if (!clave) return undefined;
+    const [fecha, op] = clave.split('|');
+    let vivo = true;
+    const t = setTimeout(async () => {
+      const dato = await cotizacionDolar(fecha);
+      if (!vivo) return;
+      if (dato === undefined) { setCotiz({ clave, estado: 'error' }); return; }
+      if (dato === null) { setCotiz({ clave, estado: 'no' }); return; }
+      const tasa = tasaPara(dato, op);
+      setCotiz({ clave, estado: 'ok', dato, tasa });
+      if (cotizAplicadaRef.current === clave) return; // lo cargado no se pisa
+      cotizAplicadaRef.current = clave;
+      const previo = autoCambioRef.current; // (el actualizador tiene que ser puro)
+      autoCambioRef.current = tasa;
+      setC((x) => {
+        if (claveDe(x) !== clave) return x;
+        const actual = Number(x.cambio) || 0;
+        if (actual > 0 && actual !== previo) return x; // escrito a mano
+        return { ...x, cambio: tasa };
+      });
+    }, 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [claveCotiz]);
+
+  const usarCotizacion = () => {
+    if (!cotiz || cotiz.clave !== claveCotiz || !cotiz.tasa) return;
+    autoCambioRef.current = cotiz.tasa;
+    set({ cambio: cotiz.tasa });
+  };
+
+  const cotizVista = !claveCotiz ? null : cotiz && cotiz.clave === claveCotiz ? cotiz : { clave: claveCotiz, estado: 'buscando' };
+  const estadoCotiz = cotizVista ? (
+    <small className={`cp-padron cp-cotiz is-${cotizVista.estado}`} role="status">
+      {cotizVista.estado === 'buscando' && 'Buscando la cotización de la DNIT…'}
+      {cotizVista.estado === 'ok' && (
+        <>
+          DNIT {fechaTexto(cotizVista.dato.fecha)} · {venta ? 'comprador' : 'vendedor'}: Gs. {gsDec(cotizVista.tasa)}
+          {Number(c.cambio) !== cotizVista.tasa && (
+            <> · <button type="button" className="cp-usar-cotiz" tabIndex={-1} onClick={usarCotizacion}>Usar</button></>
+          )}
+        </>
+      )}
+      {cotizVista.estado === 'no' && 'La DNIT todavía no publicó la cotización de esos días: cargala a mano.'}
+      {cotizVista.estado === 'error' && 'No se pudo consultar la DNIT: cargá el tipo de cambio a mano.'}
+    </small>
+  ) : null;
 
   const enviar = (otro, conPdf = false) => {
     setIntentado(true);
@@ -232,7 +296,8 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                 {c.moneda === 'USD' && (
                   <div className="lb-campo">
                     <label htmlFor="cp-cambio">Tipo de cambio (Gs. por USD)</label>
-                    <MoneyInput id="cp-cambio" className="cp-monto" value={c.cambio} onValue={(n) => set({ cambio: n })} />
+                    <MoneyInput id="cp-cambio" className="cp-monto" decimales value={c.cambio} onValue={(n) => set({ cambio: n })} />
+                    {estadoCotiz}
                   </div>
                 )}
                 <div className={`cp-letras ${c.moneda === 'USD' ? '' : 'cp-span2'}`}>
@@ -340,7 +405,8 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             {c.moneda === 'USD' && (
               <div className="lb-campo">
                 <label htmlFor="cp-cambio">Tipo de cambio (Gs. por USD)</label>
-                <MoneyInput id="cp-cambio" className="cp-monto" value={c.cambio} onValue={(n) => set({ cambio: n })} />
+                <MoneyInput id="cp-cambio" className="cp-monto" decimales value={c.cambio} onValue={(n) => set({ cambio: n })} />
+                    {estadoCotiz}
               </div>
             )}
           </div>

@@ -613,6 +613,15 @@ export const api = {
   // Libros IVA de compras y ventas importados de SIGA (AppsScript-Libros.gs).
   // guardar() con un libro ya cargado (mismo cliente + mes + tipo) falla con
   // code LIBRO_EXISTE y error.details.existente; se repite con reemplazar.
+  // Cotización del dólar publicada por la DNIT para el día anterior a `fecha`
+  // (AppsScript-Cotizaciones.gs). Devuelve { fecha, compra, venta } o null.
+  cotizaciones: {
+    dolar: async (fecha) => {
+      const data = await request({ action: 'cotizacionDolar', fecha }, { retries: 1, timeoutMs: 60000 });
+      return data && data.encontrado ? { fecha: data.fecha, compra: Number(data.compra) || 0, venta: Number(data.venta) || 0 } : null;
+    },
+  },
+
   // Lectura de documentos con IA (AppsScript-Lectura.gs). Sin reintentos:
   // cada intento es una consulta paga.
   lectura: {
