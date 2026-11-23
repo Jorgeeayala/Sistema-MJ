@@ -8,7 +8,8 @@ import {
   CONDICIONES, EMISORES, FORMAS_PAGO, IMPUESTOS, MONEDAS, OPERACIONES, TIPOS,
   calcular, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, revisar,
 } from './comprobantesCore.js';
-import { baseRuc, buscarContribuyentes, consultarRuc } from './padronRuc.js';
+import { baseRuc, consultarRuc, recordarContribuyente } from './padronRuc.js';
+import NombrePadron from './NombrePadron';
 
 const perTexto = (p) => {
   const [a, m] = String(p || '').split('-').map(Number);
@@ -49,11 +50,9 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
   // con el RUC anterior, se consulta TuRuc y se ponen el RUC con su DV y la
   // razón social que devuelve. Al abrir un comprobante guardado no se
   // consulta (no se pisa lo guardado) hasta que se cambie el RUC.
-  const [sugerencias, setSugerencias] = useState([]);
   const [padron, setPadron] = useState(null); // { base, estado: 'buscando'|'ok'|'no'|'error', dato }
   const aplicadoRef = useRef(baseRuc(inicial.ruc));
   const autoNombreRef = useRef('');
-  const nombreTecleadoRef = useRef(false);
   const sinPadron = recibo && c.emisor === 'estudio'; // es el propio cliente
   const baseActual = sinPadron ? '' : baseRuc(c.ruc);
 
@@ -75,7 +74,6 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
       if (dato === null) { setPadron({ base, estado: 'no' }); return; }
       setPadron({ base, estado: 'ok', dato });
       autoNombreRef.current = dato.razonSocial;
-      nombreTecleadoRef.current = false;
       setC((x) => (baseRuc(x.ruc) !== base ? x : { ...x, ruc: dato.ruc || x.ruc, nombre: dato.razonSocial || x.nombre }));
     }, 300);
     return () => {
@@ -86,31 +84,14 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     };
   }, [baseActual]);
 
-  useEffect(() => {
-    const q = String(c.nombre || '').trim();
-    if (!nombreTecleadoRef.current || sinPadron || q.length < 3 || baseRuc(c.ruc)) {
-      setSugerencias([]);
-      return undefined;
-    }
-    let vivo = true;
-    const t = setTimeout(async () => {
-      const lista = await buscarContribuyentes(q);
-      if (vivo) setSugerencias(lista.slice(0, 20));
-    }, 400);
-    return () => { vivo = false; clearTimeout(t); };
-  }, [c.nombre, c.ruc, sinPadron]);
-
-  const opcionNombre = (s) => `${s.razonSocial} — ${s.ruc}`;
-  const alNombre = (v) => {
-    const elegido = sugerencias.find((s) => opcionNombre(s) === v);
-    if (elegido) {
-      nombreTecleadoRef.current = false;
-      setSugerencias([]);
-      set({ nombre: elegido.razonSocial, ruc: elegido.ruc });
-      return;
-    }
-    nombreTecleadoRef.current = true;
-    set({ nombre: v });
+  // Nombre elegido en la lista de TuRuc: actualiza también el RUC (con DV).
+  const alElegirNombre = (dato) => {
+    const base = baseRuc(dato.ruc);
+    recordarContribuyente(dato);
+    aplicadoRef.current = base; // ya está consultado: no se vuelve a pedir
+    autoNombreRef.current = dato.razonSocial;
+    setPadron({ base, estado: 'ok', dato });
+    set({ nombre: dato.razonSocial, ruc: dato.ruc });
   };
 
   const estadoPadron = padron && padron.base === baseActual ? (
@@ -124,11 +105,6 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     </small>
   ) : null;
 
-  const listaNombres = (
-    <datalist id="cp-padron-nombres">
-      {sugerencias.map((s) => <option key={s.ruc} value={opcionNombre(s)} />)}
-    </datalist>
-  );
 
   const enviar = (otro, conPdf = false) => {
     setIntentado(true);
@@ -240,8 +216,14 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                 </div>
                 <div className="lb-campo cp-span2">
                   <label htmlFor="cp-nombre">{c.emisor === 'tercero' ? 'Emitido por (nombre o razón social)' : 'Recibí de (nombre o razón social)'}</label>
-                  <input id="cp-nombre" value={c.nombre} maxLength={120} data-saltar-si-lleno="" list="cp-padron-nombres" autoComplete="off" onChange={(e) => alNombre(e.target.value)} />
-                  {listaNombres}
+                  <NombrePadron
+                    id="cp-nombre"
+                    value={c.nombre}
+                    onEscribir={(nombre) => set({ nombre })}
+                    onElegir={alElegirNombre}
+                    razonSocialRuc={padron && padron.estado === 'ok' && padron.base === baseActual ? padron.dato.razonSocial : ''}
+                    sinPadron={sinPadron}
+                  />
                 </div>
                 <div className="lb-campo">
                   <label htmlFor="cp-monto">Monto{c.moneda === 'USD' ? ' (USD)' : ' (Gs.)'}</label>
@@ -340,8 +322,14 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             </div>
             <div className="lb-campo cp-span2">
               <label htmlFor="cp-nombre">{quien} (nombre o razón social)</label>
-              <input id="cp-nombre" value={c.nombre} maxLength={120} data-saltar-si-lleno="" list="cp-padron-nombres" autoComplete="off" onChange={(e) => alNombre(e.target.value)} />
-              {listaNombres}
+              <NombrePadron
+                id="cp-nombre"
+                value={c.nombre}
+                onEscribir={(nombre) => set({ nombre })}
+                onElegir={alElegirNombre}
+                razonSocialRuc={padron && padron.estado === 'ok' && padron.base === baseActual ? padron.dato.razonSocial : ''}
+                sinPadron={sinPadron}
+              />
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-moneda">Moneda</label>

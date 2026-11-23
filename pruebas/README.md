@@ -57,6 +57,7 @@ original.
 | CAMBIO-23 | Carga con teclado: Enter pasa a la casilla siguiente (Shift+Enter, a la anterior), fecha dd/mm/aaaa que avanza sola, Enter en la última guarda y sigue; en el IVA, Enter con el monto vacío pasa a la categoría siguiente | En prueba | No |
 | CAMBIO-24 | N° de comprobante con guiones automáticos y ceros completados (001001245 → 001-001-0000245); panel izquierdo que siempre entra en la pantalla | En prueba | No |
 | CAMBIO-25 | RUC sólo por la API de TuRuc: al cambiar el RUC se reemplaza el nombre, RUC con DV del padrón, estado de la consulta visible; sin cálculo propio del DV ni autocompletado local | En prueba | No |
+| CAMBIO-26 | Nombre → RUC: al escribir el nombre se buscan contribuyentes en TuRuc (aunque ya haya RUC); al elegir uno se actualizan nombre y RUC con DV; aviso si el nombre no corresponde al RUC | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -640,3 +641,21 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - **Al abrir un comprobante guardado para editarlo** no se consulta ni se pisa el nombre guardado hasta que se cambie el RUC.
   - En la memoria del navegador, un «no figura» se recuerda 1 día (puede ser un RUC recién inscripto); los encontrados, 30 días, como antes.
 - **Prueba hecha** (con TuRuc simulado): RUC encontrado; cambio de RUC (el nombre se borra al instante y se reemplaza); RUC inexistente; TuRuc caído; contribuyente cancelado; nombre escrito a mano y cambio de RUC; edición de un comprobante guardado (0 consultas, nombre intacto). También se repitió la carga solo con el teclado (CAMBIO-23).
+
+### CAMBIO-26 · Buscar por nombre en TuRuc y actualizar el RUC
+
+- **Casilla del nombre** del comprobante (componente nuevo `src/comprobantes/NombrePadron.jsx`):
+  - Al escribir 3 letras o más se buscan contribuyentes en TuRuc, **aunque ya haya un RUC cargado**, y aparece una lista con razón social, RUC con DV y estado si no es ACTIVO.
+  - Se elige con el mouse o con el teclado: **↑ ↓ y Enter** (el primero ya viene marcado). Al elegir, **se actualizan el nombre y el RUC** con el DV del padrón y se pasa a la casilla siguiente.
+  - **Escape** cierra la lista sin cerrar el formulario.
+  - Si se escribe un nombre sin elegirlo de la lista y no corresponde al RUC cargado, aparece el aviso «El nombre no corresponde al RUC cargado (…): elegí de la lista para actualizar el RUC».
+- Reemplaza a la lista nativa del navegador, que solo sugería cuando el RUC estaba vacío.
+- El contribuyente elegido queda en la memoria del padrón, así el RUC no se vuelve a consultar.
+- `navegacionEnter.js` ignora un Enter que ya usó la casilla (`defaultPrevented`), para no saltar dos casillas.
+- **Prueba hecha** (TuRuc simulado):
+  - RUC `123456` → `123456-7` y «PEREZ GOMEZ, JUAN».
+  - Escribir «BENITEZ» muestra 2 contribuyentes; elegir con teclado actualiza RUC y nombre y pasa a Moneda.
+  - Elegir con el mouse.
+  - Escape no cierra el formulario.
+  - Nombre sin elegir → aviso.
+  - Cambiar el RUC después vuelve a poner el nombre del padrón.

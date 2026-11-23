@@ -43,7 +43,7 @@ export function moverFoco(desde, contenedor, direccion = 1) {
 }
 
 export function manejarEnter(e, { alFinal } = {}) {
-  if (e.key !== 'Enter' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = e.target;
   if (!t || !t.matches || !t.matches(SELECTOR)) return; // botones: Enter los presiona
   if (t.tagName === 'TEXTAREA' || t.hasAttribute('data-sin-enter')) return;

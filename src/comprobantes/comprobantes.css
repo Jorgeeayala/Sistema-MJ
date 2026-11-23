@@ -796,3 +796,54 @@
   color: var(--rx-amber, #9a5d10);
   white-space: normal;
 }
+
+/* Nombre con búsqueda en TuRuc */
+.cp-nombre-padron {
+  position: relative;
+}
+
+.cp-nombre-padron > input {
+  width: 100%;
+}
+
+.cp-padron-lista {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--rx-line-strong);
+  border-radius: 10px;
+  background: var(--rx-surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
+  list-style: none;
+}
+
+.cp-padron-lista li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: var(--rx-fs-sm, 14px);
+}
+
+.cp-padron-lista li small {
+  color: var(--rx-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-padron-lista li.is-marcado {
+  background: var(--rx-brand-soft);
+}
+
+.cp-padron-lista li.cp-padron-vacio {
+  color: var(--rx-muted);
+  cursor: default;
+}

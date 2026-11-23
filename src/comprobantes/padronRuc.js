@@ -91,6 +91,16 @@ export async function consultarRuc(valor) {
   }
 }
 
+// Contribuyente elegido de una búsqueda por nombre: queda guardado como si
+// se hubiera consultado por RUC (no hace falta volver a pedirlo).
+export function recordarContribuyente(dato) {
+  const base = baseRuc(dato && dato.ruc);
+  if (!base) return;
+  const registro = { t: Date.now(), dato };
+  memoria.set(base, registro);
+  guardarCache(base, dato);
+}
+
 // Búsqueda por nombre o razón social (3 a 50 letras). Primera página de
 // resultados; [] si no hay o si TuRuc no responde.
 export async function buscarContribuyentes(texto) {
