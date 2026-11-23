@@ -768,3 +768,31 @@
 .cp-leer-drop.is-compacto strong {
   font-size: var(--rx-fs-sm, 14px);
 }
+
+/* Resultado del padrón de RUC (TuRuc) bajo la casilla del RUC. */
+.cp-padron {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-padron.is-buscando {
+  color: var(--rx-muted);
+}
+
+.cp-padron.is-ok {
+  color: var(--rx-green, #0e6b4f);
+}
+
+.cp-padron.is-ok b {
+  color: var(--iva-pay, #b42318);
+}
+
+.cp-padron.is-no,
+.cp-padron.is-error {
+  color: var(--rx-amber, #9a5d10);
+  white-space: normal;
+}

@@ -6,7 +6,7 @@ import { manejarEnter, moverFoco } from '../comun/navegacionEnter';
 import MoneyInput from '../iva/MoneyInput';
 import {
   CONDICIONES, EMISORES, FORMAS_PAGO, IMPUESTOS, MONEDAS, OPERACIONES, TIPOS,
-  calcular, dvRuc, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, revisar,
+  calcular, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, revisar,
 } from './comprobantesCore.js';
 import { baseRuc, buscarContribuyentes, consultarRuc } from './padronRuc.js';
 
@@ -34,61 +34,57 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
   const set = (cambio) => setC((x) => ({ ...x, ...cambio }));
   const k = useMemo(() => calcular(c), [c]);
   const recibo = c.tipo === 'recibo';
-  const { errores, avisos } = useMemo(() => revisar({ ...c, numero: recibo ? c.numero : formatearNumero(c.numero) }, lista), [c, lista, recibo]);
+  const { errores, avisos } = useMemo(() => revisar({ ...c, numero: recibo ? c.numero : formatearNumero(c.numero) }, lista, { sinDv: true }), [c, lista, recibo]);
   const otroMes = c.fecha && periodoDe(c.fecha) !== periodoActual;
   const venta = c.op === 'venta';
   const quien = venta ? 'Cliente' : 'Proveedor';
   const agroVisible = Number(c.g5) > 0 && (venta ? c.tipo === 'factura' || c.tipo === 'nc' : c.tipo === 'nc');
 
-  const alRuc = (v) => {
-    const ruc = v.toUpperCase().replace(/\s+/g, '');
-    const sinDv = ruc.split('-')[0];
-    const conocido = contrapartes.find((x) => x.ruc === ruc) || contrapartes.find((x) => x.ruc.split('-')[0] === sinDv && sinDv.length >= 5);
-    set({ ruc, ...(conocido && !c.nombre ? { nombre: conocido.nombre } : {}) });
-  };
-  const completarDv = () => {
-    const r = String(c.ruc || '').trim();
-    if (/^\d{5,9}$/.test(r)) set({ ruc: `${r}-${dvRuc(r)}` });
-  };
+  // El RUC (con DV) y el nombre salen sólo del padrón de TuRuc: la app no
+  // calcula nada por su cuenta.
+  const alRuc = (v) => set({ ruc: v.toUpperCase().replace(/\s+/g, '') });
 
   // --- Padrón de RUC (TuRuc) ---------------------------------------------
-  // Al escribir el RUC se consulta el padrón: completa el nombre si está
-  // vacío y agrega el DV. Al escribir el nombre (sin RUC) sugiere
-  // contribuyentes; elegir uno completa el RUC. No muestra nada extra: si
-  // TuRuc no responde, el formulario funciona igual que antes.
+  // Cada vez que cambia el RUC: se borra el nombre que se había completado
+  // con el RUC anterior, se consulta TuRuc y se ponen el RUC con su DV y la
+  // razón social que devuelve. Al abrir un comprobante guardado no se
+  // consulta (no se pisa lo guardado) hasta que se cambie el RUC.
   const [sugerencias, setSugerencias] = useState([]);
-  const padronBaseRef = useRef('');
+  const [padron, setPadron] = useState(null); // { base, estado: 'buscando'|'ok'|'no'|'error', dato }
+  const aplicadoRef = useRef(baseRuc(inicial.ruc));
+  const autoNombreRef = useRef('');
   const nombreTecleadoRef = useRef(false);
   const sinPadron = recibo && c.emisor === 'estudio'; // es el propio cliente
+  const baseActual = sinPadron ? '' : baseRuc(c.ruc);
 
   useEffect(() => {
-    const base = sinPadron ? '' : baseRuc(c.ruc);
-    if (base === padronBaseRef.current) return undefined;
-    padronBaseRef.current = base;
-    if (!base) return undefined;
+    const base = baseActual;
+    if (base === aplicadoRef.current) return undefined;
+    aplicadoRef.current = base;
+    // Nombre del RUC anterior (completado solo): afuera ya.
+    const previo = autoNombreRef.current;
+    autoNombreRef.current = '';
+    if (previo) setC((x) => (x.nombre === previo ? { ...x, nombre: '' } : x));
+    if (!base) { setPadron(null); return undefined; }
+    setPadron({ base, estado: 'buscando' });
     let vivo = true;
-    let terminado = false;
     const t = setTimeout(async () => {
       const dato = await consultarRuc(base);
       if (!vivo) return;
-      terminado = true;
-      if (!dato) return;
-      setC((x) => {
-        if (baseRuc(x.ruc) !== base) return x;
-        const cambio = {};
-        if (!String(x.nombre || '').trim() && dato.razonSocial) cambio.nombre = dato.razonSocial;
-        if (!String(x.ruc).includes('-') && dato.dv !== '') cambio.ruc = `${base}-${dato.dv}`;
-        return Object.keys(cambio).length ? { ...x, ...cambio } : x;
-      });
-    }, 450);
+      if (dato === undefined) { setPadron({ base, estado: 'error' }); return; }
+      if (dato === null) { setPadron({ base, estado: 'no' }); return; }
+      setPadron({ base, estado: 'ok', dato });
+      autoNombreRef.current = dato.razonSocial;
+      nombreTecleadoRef.current = false;
+      setC((x) => (baseRuc(x.ruc) !== base ? x : { ...x, ruc: dato.ruc || x.ruc, nombre: dato.razonSocial || x.nombre }));
+    }, 300);
     return () => {
       vivo = false;
       clearTimeout(t);
-      // Si se cortó antes de terminar (se siguió escribiendo), el mismo RUC
-      // se vuelve a consultar; si ya terminó (p. ej. solo se agregó el DV), no.
-      if (!terminado) padronBaseRef.current = '';
+      // Se cortó antes de responder (se siguió escribiendo): se vuelve a pedir.
+      if (aplicadoRef.current === base) aplicadoRef.current = '__pendiente__';
     };
-  }, [c.ruc, sinPadron]);
+  }, [baseActual]);
 
   useEffect(() => {
     const q = String(c.nombre || '').trim();
@@ -116,6 +112,17 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     nombreTecleadoRef.current = true;
     set({ nombre: v });
   };
+
+  const estadoPadron = padron && padron.base === baseActual ? (
+    <small className={`cp-padron is-${padron.estado}`} role="status">
+      {padron.estado === 'buscando' && 'Buscando en el padrón…'}
+      {padron.estado === 'ok' && (
+        <>✓ {padron.dato.razonSocial}{padron.dato.estado && padron.dato.estado !== 'ACTIVO' ? <b> · {padron.dato.estado}</b> : ''}</>
+      )}
+      {padron.estado === 'no' && 'No figura en el padrón de TuRuc: revisá el número o cargá el nombre a mano.'}
+      {padron.estado === 'error' && 'No se pudo consultar TuRuc (sin conexión o lento): cargá el nombre a mano.'}
+    </small>
+  ) : null;
 
   const listaNombres = (
     <datalist id="cp-padron-nombres">
@@ -225,10 +232,11 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                 <div className="lb-campo">
                   <label htmlFor="cp-ruc">{c.emisor === 'tercero' ? 'RUC de quien lo emitió' : 'RUC de quien paga'}</label>
                   <input id="cp-ruc" value={c.ruc} placeholder="80012345-6" list="cp-contrapartes" maxLength={20} autoComplete="off"
-                    onChange={(e) => alRuc(e.target.value)} onBlur={completarDv} />
+                    onChange={(e) => alRuc(e.target.value)} />
                   <datalist id="cp-contrapartes">
                     {contrapartes.slice(0, 300).map((x) => <option key={x.ruc} value={x.ruc}>{x.nombre}</option>)}
                   </datalist>
+                  {estadoPadron}
                 </div>
                 <div className="lb-campo cp-span2">
                   <label htmlFor="cp-nombre">{c.emisor === 'tercero' ? 'Emitido por (nombre o razón social)' : 'Recibí de (nombre o razón social)'}</label>
@@ -324,10 +332,11 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             <div className="lb-campo">
               <label htmlFor="cp-ruc">RUC del {quien.toLowerCase()}</label>
               <input id="cp-ruc" value={c.ruc} placeholder="80012345-6" list="cp-contrapartes" maxLength={20} autoComplete="off"
-                onChange={(e) => alRuc(e.target.value)} onBlur={completarDv} />
+                onChange={(e) => alRuc(e.target.value)} />
               <datalist id="cp-contrapartes">
                 {contrapartes.slice(0, 300).map((x) => <option key={x.ruc} value={x.ruc}>{x.nombre}</option>)}
               </datalist>
+              {estadoPadron}
             </div>
             <div className="lb-campo cp-span2">
               <label htmlFor="cp-nombre">{quien} (nombre o razón social)</label>

@@ -10,6 +10,8 @@ const BASE = 'https://turuc.com.py/api/contribuyente';
 const ESPERA_MS = 4000;
 const CACHE_KEY = 'padronRucCacheV1';
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// «No figura» se recuerda poco: puede ser un RUC recién inscripto.
+const CACHE_TTL_NO_ENCONTRADO_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX = 600;
 
 const memoria = new Map(); // base → { t, dato | null }
@@ -74,7 +76,7 @@ export async function consultarRuc(valor) {
   if (!base) return undefined;
   if (memoria.has(base)) return memoria.get(base).dato;
   const guardado = leerCache()[base];
-  if (guardado && Date.now() - guardado.t < CACHE_TTL_MS) {
+  if (guardado && Date.now() - guardado.t < (guardado.dato ? CACHE_TTL_MS : CACHE_TTL_NO_ENCONTRADO_MS)) {
     memoria.set(base, guardado);
     return guardado.dato;
   }

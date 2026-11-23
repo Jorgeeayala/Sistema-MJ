@@ -56,6 +56,7 @@ original.
 | CAMBIO-22 | Descarga directa de XML: cada factura aparece apenas se baja, se ve el paso en curso (captcha con segundos), motivo de los fallos y aviso si la descarga se cortó; extensión 2.23 | En prueba | No |
 | CAMBIO-23 | Carga con teclado: Enter pasa a la casilla siguiente (Shift+Enter, a la anterior), fecha dd/mm/aaaa que avanza sola, Enter en la última guarda y sigue; en el IVA, Enter con el monto vacío pasa a la categoría siguiente | En prueba | No |
 | CAMBIO-24 | N° de comprobante con guiones automáticos y ceros completados (001001245 → 001-001-0000245); panel izquierdo que siempre entra en la pantalla | En prueba | No |
+| CAMBIO-25 | RUC sólo por la API de TuRuc: al cambiar el RUC se reemplaza el nombre, RUC con DV del padrón, estado de la consulta visible; sin cálculo propio del DV ni autocompletado local | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -622,3 +623,20 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha:**
   - Panel medido en 1366×640, 1280×720, 1440×900, 1920×1080 y 1024×600: entra completo, sin desplazar. En 900×560 se desplaza y se llega a todo. 768×1024 y 390×844 usan la barra inferior.
   - Número probado: escritura, Enter, 13 dígitos, guiones propios y borrado.
+
+### CAMBIO-25 · RUC completado sólo con la API de TuRuc
+
+- **La falla:** al escribir un RUC se completaba el nombre, pero al **cambiar el RUC el nombre quedaba el del anterior**. Pasaba porque solo se completaba si la casilla estaba vacía. Además se mezclaban tres fuentes: el padrón de TuRuc, un cálculo propio del dígito verificador al salir de la casilla y una lista local de RUC ya usados.
+- **Ahora el RUC y el nombre salen únicamente de TuRuc** (`padronRuc.js`):
+  - Cada vez que cambia el número de RUC, se **borra al instante el nombre que se había completado** con el RUC anterior, se consulta TuRuc y se ponen el **RUC con el DV del padrón** y la **razón social**.
+  - El nombre se reemplaza aunque se haya escrito a mano para el RUC anterior.
+  - Debajo de la casilla se ve el estado de la consulta:
+    - «Buscando en el padrón…»;
+    - «✓ razón social», con el estado del contribuyente si no es ACTIVO (por ejemplo «CANCELADO»);
+    - «No figura en el padrón de TuRuc», para revisar el número o cargar el nombre a mano;
+    - «No se pudo consultar TuRuc», sin conexión o lento.
+  - **No se calcula el DV en la app.** Se quitó el cálculo al salir de la casilla y el aviso de «DV no coincide» en este formulario. Si TuRuc no responde, el RUC queda como se escribió.
+  - La lista de RUC ya usados se sigue ofreciendo para elegir, pero ya no completa el nombre por su cuenta: eso lo hace TuRuc.
+  - **Al abrir un comprobante guardado para editarlo** no se consulta ni se pisa el nombre guardado hasta que se cambie el RUC.
+  - En la memoria del navegador, un «no figura» se recuerda 1 día (puede ser un RUC recién inscripto); los encontrados, 30 días, como antes.
+- **Prueba hecha** (con TuRuc simulado): RUC encontrado; cambio de RUC (el nombre se borra al instante y se reemplaza); RUC inexistente; TuRuc caído; contribuyente cancelado; nombre escrito a mano y cambio de RUC; edición de un comprobante guardado (0 consultas, nombre intacto). También se repitió la carga solo con el teclado (CAMBIO-23).

@@ -255,8 +255,10 @@ export function aListasIva(lista) {
 }
 
 // Avisos (no bloquean) para mostrar en el formulario.
-export function revisar(c, lista = []) {
-  if (esRecibo(c)) return revisarRecibo(c, lista);
+// sinDv: no revisar el dígito verificador con el cálculo propio (en el
+// formulario el RUC con su DV viene del padrón de TuRuc).
+export function revisar(c, lista = [], { sinDv = false } = {}) {
+  if (esRecibo(c)) return revisarRecibo(c, lista, { sinDv });
   const avisos = [];
   const errores = [];
   if (!c.fecha) errores.push('Falta la fecha.');
@@ -265,7 +267,7 @@ export function revisar(c, lista = []) {
   if (!c.timbrado) avisos.push('Falta el timbrado.');
   else if (c.timbrado.length !== 8) avisos.push('El timbrado suele tener 8 dígitos.');
   if (!c.nombre && !c.ruc) errores.push(`Falta el ${c.op === 'compra' ? 'proveedor' : 'cliente'}.`);
-  if (rucValido(c.ruc) === false) avisos.push(`El dígito verificador del RUC no coincide (debería ser ${dvRuc(c.ruc.split('-')[0])}).`);
+  if (!sinDv && rucValido(c.ruc) === false) avisos.push(`El dígito verificador del RUC no coincide (debería ser ${dvRuc(c.ruc.split('-')[0])}).`);
   if (c.moneda === 'USD' && !(Number(c.cambio) > 0)) errores.push('Falta el tipo de cambio.');
   if (!(Number(c.g10) > 0 || Number(c.g5) > 0 || Number(c.ex) > 0)) errores.push('Cargá al menos un monto.');
   if (!c.imputa || !(c.imputa.iva || c.imputa.ire || c.imputa.irp)) avisos.push('No se imputa a ningún impuesto.');
@@ -276,7 +278,7 @@ export function revisar(c, lista = []) {
   return { errores, avisos };
 }
 
-function revisarRecibo(c, lista) {
+function revisarRecibo(c, lista, { sinDv = false } = {}) {
   const avisos = [];
   const errores = [];
   if (!c.fecha) errores.push('Falta la fecha.');
@@ -285,7 +287,7 @@ function revisarRecibo(c, lista) {
   if (c.moneda === 'USD' && !(Number(c.cambio) > 0)) errores.push('Falta el tipo de cambio.');
   if (c.emisor === 'tercero' && !c.numero) avisos.push('Falta el número del recibo.');
   if (!c.concepto) avisos.push('Conviene indicar el concepto.');
-  if (rucValido(c.ruc) === false) avisos.push(`El dígito verificador del RUC no coincide (debería ser ${dvRuc(c.ruc.split('-')[0])}).`);
+  if (!sinDv && rucValido(c.ruc) === false) avisos.push(`El dígito verificador del RUC no coincide (debería ser ${dvRuc(c.ruc.split('-')[0])}).`);
   if (c.numero) {
     const dup = lista.find((x) => x.id !== c.id && x.tipo === 'recibo' && (x.emisor || 'cliente') === (c.emisor || 'cliente') && x.numero === c.numero
       && (c.emisor !== 'tercero' || String(x.ruc || '').replace(/\D/g, '') === String(c.ruc || '').replace(/\D/g, '')));
