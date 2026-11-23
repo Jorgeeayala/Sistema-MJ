@@ -6,6 +6,7 @@ import {
   CONDICIONES, EMISORES, FORMAS_PAGO, IMPUESTOS, MONEDAS, OPERACIONES, TIPOS,
   calcular, dvRuc, formatearNumero, montoEnLetras, periodoDe, reciboEmitido, revisar,
 } from './comprobantesCore.js';
+import { baseRuc, buscarContribuyentes, consultarRuc } from './padronRuc.js';
 
 const perTexto = (p) => {
   const [a, m] = String(p || '').split('-').map(Number);
@@ -47,6 +48,78 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     const r = String(c.ruc || '').trim();
     if (/^\d{5,9}$/.test(r)) set({ ruc: `${r}-${dvRuc(r)}` });
   };
+
+  // --- Padrón de RUC (TuRuc) ---------------------------------------------
+  // Al escribir el RUC se consulta el padrón: completa el nombre si está
+  // vacío y agrega el DV. Al escribir el nombre (sin RUC) sugiere
+  // contribuyentes; elegir uno completa el RUC. No muestra nada extra: si
+  // TuRuc no responde, el formulario funciona igual que antes.
+  const [sugerencias, setSugerencias] = useState([]);
+  const padronBaseRef = useRef('');
+  const nombreTecleadoRef = useRef(false);
+  const sinPadron = recibo && c.emisor === 'estudio'; // es el propio cliente
+
+  useEffect(() => {
+    const base = sinPadron ? '' : baseRuc(c.ruc);
+    if (base === padronBaseRef.current) return undefined;
+    padronBaseRef.current = base;
+    if (!base) return undefined;
+    let vivo = true;
+    let terminado = false;
+    const t = setTimeout(async () => {
+      const dato = await consultarRuc(base);
+      if (!vivo) return;
+      terminado = true;
+      if (!dato) return;
+      setC((x) => {
+        if (baseRuc(x.ruc) !== base) return x;
+        const cambio = {};
+        if (!String(x.nombre || '').trim() && dato.razonSocial) cambio.nombre = dato.razonSocial;
+        if (!String(x.ruc).includes('-') && dato.dv !== '') cambio.ruc = `${base}-${dato.dv}`;
+        return Object.keys(cambio).length ? { ...x, ...cambio } : x;
+      });
+    }, 450);
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+      // Si se cortó antes de terminar (se siguió escribiendo), el mismo RUC
+      // se vuelve a consultar; si ya terminó (p. ej. solo se agregó el DV), no.
+      if (!terminado) padronBaseRef.current = '';
+    };
+  }, [c.ruc, sinPadron]);
+
+  useEffect(() => {
+    const q = String(c.nombre || '').trim();
+    if (!nombreTecleadoRef.current || sinPadron || q.length < 3 || baseRuc(c.ruc)) {
+      setSugerencias([]);
+      return undefined;
+    }
+    let vivo = true;
+    const t = setTimeout(async () => {
+      const lista = await buscarContribuyentes(q);
+      if (vivo) setSugerencias(lista.slice(0, 20));
+    }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [c.nombre, c.ruc, sinPadron]);
+
+  const opcionNombre = (s) => `${s.razonSocial} — ${s.ruc}`;
+  const alNombre = (v) => {
+    const elegido = sugerencias.find((s) => opcionNombre(s) === v);
+    if (elegido) {
+      nombreTecleadoRef.current = false;
+      setSugerencias([]);
+      set({ nombre: elegido.razonSocial, ruc: elegido.ruc });
+      return;
+    }
+    nombreTecleadoRef.current = true;
+    set({ nombre: v });
+  };
+
+  const listaNombres = (
+    <datalist id="cp-padron-nombres">
+      {sugerencias.map((s) => <option key={s.ruc} value={opcionNombre(s)} />)}
+    </datalist>
+  );
 
   const enviar = (otro, conPdf = false) => {
     setIntentado(true);
@@ -147,7 +220,8 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                 </div>
                 <div className="lb-campo cp-span2">
                   <label htmlFor="cp-nombre">{c.emisor === 'tercero' ? 'Emitido por (nombre o razón social)' : 'Recibí de (nombre o razón social)'}</label>
-                  <input id="cp-nombre" value={c.nombre} maxLength={120} onChange={(e) => set({ nombre: e.target.value })} />
+                  <input id="cp-nombre" value={c.nombre} maxLength={120} list="cp-padron-nombres" autoComplete="off" onChange={(e) => alNombre(e.target.value)} />
+                  {listaNombres}
                 </div>
                 <div className="lb-campo">
                   <label htmlFor="cp-monto">Monto{c.moneda === 'USD' ? ' (USD)' : ' (Gs.)'}</label>
@@ -243,7 +317,8 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             </div>
             <div className="lb-campo cp-span2">
               <label htmlFor="cp-nombre">{quien} (nombre o razón social)</label>
-              <input id="cp-nombre" value={c.nombre} maxLength={120} onChange={(e) => set({ nombre: e.target.value })} />
+              <input id="cp-nombre" value={c.nombre} maxLength={120} list="cp-padron-nombres" autoComplete="off" onChange={(e) => alNombre(e.target.value)} />
+              {listaNombres}
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-moneda">Moneda</label>
