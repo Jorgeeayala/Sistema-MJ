@@ -2049,6 +2049,51 @@
   border-radius: 18px;
   background: var(--rx-surface);
   box-shadow: 0 12px 34px rgba(15, 61, 70, 0.1);
+  /* Nunca más alto que la ventana: si no entra, se desplaza adentro del
+     panel (antes se cortaba lo de abajo en pantallas bajas o con zoom). */
+  max-height: calc(100vh - 90px - 16px);
+  max-height: calc(100dvh - 90px - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rx-line-strong, rgba(127, 127, 127, 0.4)) transparent;
+}
+
+.real-exec-desktop-sidebar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.real-exec-desktop-sidebar::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background: var(--rx-line-strong, rgba(127, 127, 127, 0.4));
+}
+
+.real-exec-desktop-sidebar > * {
+  flex-shrink: 0;
+}
+
+/* Pantallas bajas (notebooks de 768 px, zoom del navegador): más compacto
+   para que entre todo sin desplazar. */
+@media (max-height: 820px) {
+  .real-exec-desktop-sidebar {
+    gap: 3px;
+    padding: 10px;
+  }
+  .real-exec-desktop-sidebar button {
+    padding: 7px 10px;
+  }
+}
+
+@media (max-height: 760px) {
+  .real-exec-desktop-sidebar button small {
+    display: none;
+  }
+  .real-exec-desktop-sidebar button {
+    padding: 6px 10px;
+  }
+  .real-exec-sidebar-eyebrow {
+    padding-bottom: 3px;
+  }
 }
 
 .real-exec-sidebar-eyebrow {

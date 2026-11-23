@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { gs } from '../iva/ivaCore.js';
 import FechaInput from '../comun/FechaInput';
-import { manejarEnter } from '../comun/navegacionEnter';
+import { manejarEnter, moverFoco } from '../comun/navegacionEnter';
 import MoneyInput from '../iva/MoneyInput';
 import {
   CONDICIONES, EMISORES, FORMAS_PAGO, IMPUESTOS, MONEDAS, OPERACIONES, TIPOS,
-  calcular, dvRuc, formatearNumero, montoEnLetras, periodoDe, reciboEmitido, revisar,
+  calcular, dvRuc, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, revisar,
 } from './comprobantesCore.js';
 import { baseRuc, buscarContribuyentes, consultarRuc } from './padronRuc.js';
 
@@ -149,6 +149,11 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     set(cambio);
   };
   const emitido = recibo && reciboEmitido(c);
+  // Número completo (001-001-0000001): pasa solo a la casilla siguiente.
+  const avanzarSiCompleto = (el, valor) => {
+    if (!numeroValido(valor)) return;
+    setTimeout(() => moverFoco(el, el.form || document.body, 1), 0);
+  };
 
   return (
     <div className="lb-modal-fondo" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !guardando) onCerrar(); }}>
@@ -299,8 +304,9 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-numero">N° de comprobante</label>
-              <input id="cp-numero" value={c.numero} placeholder="001-001-0000001" maxLength={40} inputMode="numeric"
-                onChange={(e) => set({ numero: e.target.value })} onBlur={() => set({ numero: formatearNumero(c.numero) })} />
+              <input id="cp-numero" value={c.numero} placeholder="001-001-0000001" maxLength={40} inputMode="numeric" autoComplete="off"
+                onChange={(e) => { const numero = mascaraNumero(e.target.value); set({ numero }); avanzarSiCompleto(e.target, numero); }}
+                onBlur={() => set({ numero: formatearNumero(c.numero) })} />
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-timbrado">Timbrado</label>
@@ -310,8 +316,9 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             {c.tipo === 'nc' && (
               <div className="lb-campo">
                 <label htmlFor="cp-asociado">Factura que corrige</label>
-                <input id="cp-asociado" value={c.asociado} placeholder="001-001-0000001" maxLength={40}
-                  onChange={(e) => set({ asociado: e.target.value })} onBlur={() => set({ asociado: formatearNumero(c.asociado) })} />
+                <input id="cp-asociado" value={c.asociado} placeholder="001-001-0000001" maxLength={40} inputMode="numeric" autoComplete="off"
+                  onChange={(e) => { const asociado = mascaraNumero(e.target.value); set({ asociado }); avanzarSiCompleto(e.target, asociado); }}
+                  onBlur={() => set({ asociado: formatearNumero(c.asociado) })} />
               </div>
             )}
             <div className="lb-campo">

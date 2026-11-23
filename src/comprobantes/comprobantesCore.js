@@ -126,6 +126,22 @@ export function formatearNumero(v) {
   if (solo.length === 13 && /^[\d\s-]+$/.test(s)) return `${solo.slice(0, 3)}-${solo.slice(3, 6)}-${solo.slice(6)}`;
   return s.slice(0, 40);
 }
+// Mientras se escribe: «001001245» → «001-001-245» (los guiones se ponen
+// solos, hasta 13 dígitos); al salir de la casilla formatearNumero completa
+// los ceros: «001-001-0000245». Si la persona escribe sus propios guiones
+// antes de tiempo («1-1-123») o letras, se respeta lo escrito; al salir de la
+// casilla formatearNumero lo completa.
+export function mascaraNumero(v) {
+  const s = String(v ?? '');
+  if (!/^[\d\s-]*$/.test(s)) return s.slice(0, 40);
+  const partes = s.replace(/\s/g, '').split('-');
+  const manual = partes.slice(0, -1).some((p, i) => p.length !== [3, 3][i]) || partes.length > 3;
+  if (manual) return s.slice(0, 40);
+  const d = s.replace(/\D/g, '').slice(0, 13);
+  if (d.length <= 3) return d;
+  if (d.length <= 6) return `${d.slice(0, 3)}-${d.slice(3)}`;
+  return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+}
 export const numeroValido = (v) => /^\d{3}-\d{3}-\d{7}$/.test(String(v || ''));
 
 // Dígito verificador del RUC paraguayo (módulo 11, base máxima 11).

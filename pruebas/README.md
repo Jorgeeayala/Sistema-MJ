@@ -55,6 +55,7 @@ original.
 | CAMBIO-21 | Unión con `MJBackendPy/Sistema-Mj` (XML / KuDE, lotes CDC, buscador, extensión 2.15) y lector XML SIFEN integrado en «Subir documentos» y en la pestaña XML («Pasar a Comprobantes») | En prueba | No |
 | CAMBIO-22 | Descarga directa de XML: cada factura aparece apenas se baja, se ve el paso en curso (captcha con segundos), motivo de los fallos y aviso si la descarga se cortó; extensión 2.23 | En prueba | No |
 | CAMBIO-23 | Carga con teclado: Enter pasa a la casilla siguiente (Shift+Enter, a la anterior), fecha dd/mm/aaaa que avanza sola, Enter en la última guarda y sigue; en el IVA, Enter con el monto vacío pasa a la categoría siguiente | En prueba | No |
+| CAMBIO-24 | N° de comprobante con guiones automáticos y ceros completados (001001245 → 001-001-0000245); panel izquierdo que siempre entra en la pantalla | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -603,3 +604,21 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha:**
   - Recorrido completo solo con el teclado en el servidor de prueba: fecha, Enter por todas las casillas, Shift+Enter, guardar con Enter, atajo del día, nombre salteado con RUC conocido.
   - Enter en el editor del IVA (con monto, vacío y Shift+Enter).
+
+### CAMBIO-24 · Número de comprobante automático y panel izquierdo que entra en cualquier pantalla
+
+- **N° de comprobante** (y «Factura que corrige» en las notas de crédito):
+  - Se escriben solo los dígitos y los **guiones se ponen solos**: `001001245` → `001-001-245`.
+  - Al pasar de casilla, con Enter, Tab o el mouse, **se completan los ceros**: `001-001-0000245`.
+  - Con los 13 dígitos completos (`0010010000540`) pasa solo al timbrado.
+  - Si se escriben guiones propios (`1-1-77`), se respeta lo escrito y al salir queda `001-001-0000077`.
+  - Archivos: `mascaraNumero` en `comprobantesCore.js` y `FormComprobante.jsx`.
+- **Panel izquierdo (escritorio):** nunca es más alto que la ventana.
+  - En pantallas de hasta 820 px de alto se compacta.
+  - Hasta 760 px de alto se ocultan las descripciones bajo cada sección.
+  - Si aun así no entra (pantallas muy chicas o mucho zoom), se desplaza dentro del panel, con una barra fina. Antes se cortaba lo de abajo.
+  - En celular y tablet vertical sigue la barra inferior con el menú ☰.
+  - Archivo: `src/ui-executive/preview.css`.
+- **Prueba hecha:**
+  - Panel medido en 1366×640, 1280×720, 1440×900, 1920×1080 y 1024×600: entra completo, sin desplazar. En 900×560 se desplaza y se llega a todo. 768×1024 y 390×844 usan la barra inferior.
+  - Número probado: escritura, Enter, 13 dígitos, guiones propios y borrado.
