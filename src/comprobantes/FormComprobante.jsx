@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { gs } from '../iva/ivaCore.js';
+import FechaInput from '../comun/FechaInput';
+import { manejarEnter } from '../comun/navegacionEnter';
 import MoneyInput from '../iva/MoneyInput';
 import {
   CONDICIONES, EMISORES, FORMAS_PAGO, IMPUESTOS, MONEDAS, OPERACIONES, TIPOS,
@@ -83,7 +85,12 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
         aria-modal="true"
         aria-labelledby="cp-form-titulo"
         onSubmit={(e) => { e.preventDefault(); enviar(false); }}
-        onKeyDown={(e) => { if (e.key === 'Escape' && !guardando) onCerrar(); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !guardando) { onCerrar(); return; }
+          // Enter pasa a la casilla siguiente (Shift+Enter, a la anterior); en
+          // la última guarda y, si es nuevo, deja listo para cargar otro.
+          manejarEnter(e, { alFinal: () => enviar(!editando && !soloRevisar) });
+        }}
       >
         <div className="lb-modal-head">
           <h2 id="cp-form-titulo">{soloRevisar ? 'Revisar lo leído' : editando ? `Editar ${recibo ? 'recibo' : 'comprobante'}` : recibo ? 'Nuevo recibo de dinero' : 'Nuevo comprobante'}</h2>
@@ -123,7 +130,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
               <div className="cp-grid">
                 <div className="lb-campo">
                   <label htmlFor="cp-fecha">Fecha</label>
-                  <input id="cp-fecha" ref={primero} type="date" value={c.fecha} onChange={(e) => set({ fecha: e.target.value })} />
+                  <FechaInput id="cp-fecha" inputRef={primero} value={c.fecha} periodo={periodoActual} onChange={(fecha) => set({ fecha })} />
                 </div>
                 <div className="lb-campo">
                   <label htmlFor="cp-numero">N° de recibo</label>
@@ -147,7 +154,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                 </div>
                 <div className="lb-campo cp-span2">
                   <label htmlFor="cp-nombre">{c.emisor === 'tercero' ? 'Emitido por (nombre o razón social)' : 'Recibí de (nombre o razón social)'}</label>
-                  <input id="cp-nombre" value={c.nombre} maxLength={120} onChange={(e) => set({ nombre: e.target.value })} />
+                  <input id="cp-nombre" value={c.nombre} maxLength={120} data-saltar-si-lleno="" onChange={(e) => set({ nombre: e.target.value })} />
                 </div>
                 <div className="lb-campo">
                   <label htmlFor="cp-monto">Monto{c.moneda === 'USD' ? ' (USD)' : ' (Gs.)'}</label>
@@ -208,7 +215,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
           <div className="cp-grid">
             <div className="lb-campo">
               <label htmlFor="cp-fecha">Fecha</label>
-              <input id="cp-fecha" ref={primero} type="date" value={c.fecha} onChange={(e) => set({ fecha: e.target.value })} />
+              <FechaInput id="cp-fecha" inputRef={primero} value={c.fecha} periodo={periodoActual} onChange={(fecha) => set({ fecha })} />
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-condicion">Condición</label>
@@ -243,7 +250,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             </div>
             <div className="lb-campo cp-span2">
               <label htmlFor="cp-nombre">{quien} (nombre o razón social)</label>
-              <input id="cp-nombre" value={c.nombre} maxLength={120} onChange={(e) => set({ nombre: e.target.value })} />
+              <input id="cp-nombre" value={c.nombre} maxLength={120} data-saltar-si-lleno="" onChange={(e) => set({ nombre: e.target.value })} />
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-moneda">Moneda</label>

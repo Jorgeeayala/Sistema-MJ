@@ -54,6 +54,7 @@ original.
 | CAMBIO-20 | «Subir documentos»: lectura con Claude de PDF, fotos y planillas de cualquier formato → revisión → registro; aviso para aceptar o rechazar cuando cambia un IVA ya cargado (también al importar libros); se quita «Cargar detalle de comprobantes» del IVA | En prueba | No |
 | CAMBIO-21 | Unión con `MJBackendPy/Sistema-Mj` (XML / KuDE, lotes CDC, buscador, extensión 2.15) y lector XML SIFEN integrado en «Subir documentos» y en la pestaña XML («Pasar a Comprobantes») | En prueba | No |
 | CAMBIO-22 | Descarga directa de XML: cada factura aparece apenas se baja, se ve el paso en curso (captcha con segundos), motivo de los fallos y aviso si la descarga se cortó; extensión 2.23 | En prueba | No |
+| CAMBIO-23 | Carga con teclado: Enter pasa a la casilla siguiente (Shift+Enter, a la anterior), fecha dd/mm/aaaa que avanza sola, Enter en la última guarda y sigue; en el IVA, Enter con el monto vacío pasa a la categoría siguiente | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -582,3 +583,23 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Con la extensión real en Chrome sin pantalla: un trabajo que quedó «corriendo» de un worker anterior se informa como interrumpido y no bloquea uno nuevo.
 
 **Ajuste (20/11):** si el Apps Script publicado es anterior al CAMBIO-18 y no tiene `comprobantesImportar`, la app guarda igual. Pasa los comprobantes de a uno con `comprobantesGuardar` y cuenta los repetidos («N ya estaban»). Esto vale para «Subir documentos», «Pasar a Comprobantes» y Libros IVA. Antes mostraba «El backend todavía no tiene la importación». En el servidor de prueba se simula con `SIN_IMPORTAR=1`. Probado: la primera carga guarda 3 y la segunda avisa «3 ya estaban».
+
+### CAMBIO-23 · Carga rápida con Enter
+
+- **Formulario de comprobantes** (facturas, notas de crédito y recibos, imputados a IVA, IRE o IRP; también al revisar lo leído en «Subir documentos»):
+  - **Enter** pasa a la casilla siguiente y **Shift+Enter** a la anterior. Recorre fecha, condición, número, timbrado, RUC, nombre, moneda, montos, imputación y nota.
+  - Al salir del RUC se completa el dígito verificador. Si el RUC ya se usó antes, el **nombre se completa solo y Enter lo saltea**.
+  - **Enter en la última casilla guarda**. Si es un comprobante nuevo, deja el formulario listo para el siguiente, con la misma fecha, tipo y operación, y el cursor en la fecha. Si falta algo, muestra el error y no guarda.
+- **Fecha nueva (`src/comun/FechaInput.jsx`):**
+  - Se escribe solo con números (`05102026` → `05/10/2026`) y **al completar los 8 dígitos pasa sola** a la casilla siguiente.
+  - **Atajos:** `7` + Enter → día 7 del mes del período que se está viendo; `0510` + Enter → 05/10 del año del período.
+  - El botón del calendario abre el selector de siempre.
+- **Editor del IVA:** Enter con monto agrega otra línea en la misma categoría (como antes). **Enter con el monto vacío pasa al primer monto de la categoría siguiente**, en vez de quedarse en la misma casilla. Shift+Enter vuelve al monto anterior.
+- **Archivos:**
+  - `src/comun/navegacionEnter.js` (reutilizable en cualquier formulario: `onKeyDown={(e) => manejarEnter(e, { alFinal })}`; con `data-saltar-si-lleno` y `data-sin-enter`);
+  - `src/comun/FechaInput.jsx` y `fechaInput.css`;
+  - `src/comprobantes/FormComprobante.jsx`;
+  - `src/iva/IvaEditor.jsx`.
+- **Prueba hecha:**
+  - Recorrido completo solo con el teclado en el servidor de prueba: fecha, Enter por todas las casillas, Shift+Enter, guardar con Enter, atajo del día, nombre salteado con RUC conocido.
+  - Enter en el editor del IVA (con monto, vacío y Shift+Enter).

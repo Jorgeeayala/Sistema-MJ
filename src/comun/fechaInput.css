@@ -1,0 +1,48 @@
+/* Casilla de fecha con máscara dd/mm/aaaa y botón de calendario. */
+.fecha-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.fecha-input > input:first-child {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding-right: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fecha-input-cal {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--rx-muted, #6b7785);
+  cursor: pointer;
+}
+
+.fecha-input-cal:hover {
+  background: var(--rx-soft, rgba(0, 0, 0, 0.06));
+}
+
+/* El selector nativo queda invisible: sólo se usa para abrir el calendario. */
+.fecha-input-picker {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}

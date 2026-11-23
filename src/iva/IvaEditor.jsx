@@ -379,7 +379,18 @@ export default function IvaEditor({
               placeholder="Monto"
               value={x.m}
               onValue={(n) => setItem(key, i, { m: n })}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addRow(key); } }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                // Shift+Enter: monto anterior. Enter con monto: otra línea en la
+                // misma categoría. Enter vacío: primer monto de la siguiente.
+                const todos = [...document.querySelectorAll('.iva-cat .amt[data-a]')];
+                const aqui = todos.indexOf(e.currentTarget);
+                if (e.shiftKey) { const prev = todos[aqui - 1]; if (prev) { prev.focus(); prev.select(); } return; }
+                if (x.m) { addRow(key); return; }
+                const sig = todos.slice(aqui + 1).find((el) => !el.dataset.a.startsWith(key + ':'));
+                if (sig) { sig.focus(); sig.select(); }
+              }}
               aria-label={`${d.t}, monto ${i + 1}`}
             />
             {d.r ? (
