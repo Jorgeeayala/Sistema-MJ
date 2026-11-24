@@ -6,7 +6,7 @@ import { manejarEnter, moverFoco } from '../comun/navegacionEnter';
 import MoneyInput from '../iva/MoneyInput';
 import {
   CONDICIONES, EMISORES, FORMAS_PAGO, IMPUESTOS, MONEDAS, OPERACIONES, TIPOS,
-  calcular, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, revisar,
+  calcular, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, repartirTotal, revisar,
 } from './comprobantesCore.js';
 import { baseRuc, consultarRuc, recordarContribuyente } from './padronRuc.js';
 import NombrePadron from './NombrePadron';
@@ -170,9 +170,55 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     </small>
   ) : null;
 
+  // --- Total de la factura y su reparto -----------------------------------
+  // Se carga el total y se reparte entre gravado 10%, 5% y exento. En el
+  // súper o la farmacia un mismo ticket mezcla tasas (canasta básica y
+  // remedios al 5%, el resto al 10%): con el IVA que figura en el ticket el
+  // reparto sale exacto. El total no se guarda: es la suma de las columnas.
+  const sumaInicial = (Number(inicial.g10) || 0) + (Number(inicial.g5) || 0) + (Number(inicial.ex) || 0);
+  const [totalFac, setTotalFac] = useState(sumaInicial || '');
+  const [reparto, setReparto] = useState(sumaInicial ? 'mano' : '10'); // '10' | '5' | 'ex' | 'iva' | 'mano'
+  const [ivaTicket, setIvaTicket] = useState({ iva10: '', iva5: '' });
+  const usd = c.moneda === 'USD';
+  const aplicarReparto = (total, modo, ivas = ivaTicket, actual = c) => {
+    if (modo === 'mano') {
+      if (Number(total) > 0) {
+        const r = repartirTotal(total, 'resto', { g5: actual.g5, ex: actual.ex }, usd);
+        set({ g10: r.g10 || '' });
+      }
+      return;
+    }
+    const r = repartirTotal(total, modo, ivas, usd);
+    set({ g10: r.g10 || '', g5: r.g5 || '', ex: r.ex || '' });
+  };
+  const alTotal = (n) => { setTotalFac(n); aplicarReparto(n, reparto); };
+  const elegirReparto = (modo) => { setReparto(modo); aplicarReparto(totalFac, modo); };
+  const alIvaTicket = (campo, n) => {
+    const ivas = { ...ivaTicket, [campo]: n };
+    setIvaTicket(ivas);
+    aplicarReparto(totalFac, 'iva', ivas);
+  };
+  // Escribir una columna a mano pasa a «A mano»; si hay total, lo que falta
+  // va al 10% (al tocar el 5% o el exento).
+  const alColumna = (campo, n) => {
+    const nuevo = { ...c, [campo]: n };
+    if (reparto !== 'mano') setReparto('mano');
+    if (campo !== 'g10' && Number(totalFac) > 0) {
+      const r = repartirTotal(totalFac, 'resto', { g5: nuevo.g5, ex: nuevo.ex }, usd);
+      set({ [campo]: n, g10: r.g10 || '' });
+    } else set({ [campo]: n });
+  };
+  const sumaCols = (Number(c.g10) || 0) + (Number(c.g5) || 0) + (Number(c.ex) || 0);
+  const difReparto = Number(totalFac) > 0 ? Math.round(((Number(totalFac) || 0) - sumaCols) * 100) / 100 : 0;
+  const errorReparto = !recibo && difReparto !== 0
+    ? (difReparto > 0
+      ? `Faltan ${usd ? 'USD' : 'Gs.'} ${gs(difReparto)} para llegar al total de la factura: repartilos en gravado 10%, 5% o exento.`
+      : `Las columnas suman ${usd ? 'USD' : 'Gs.'} ${gs(-difReparto)} más que el total de la factura: revisá los montos o el total.`)
+    : '';
+
   const enviar = (otro, conPdf = false) => {
     setIntentado(true);
-    if (errores.length || guardando) return;
+    if (errores.length || errorReparto || guardando) return;
     onGuardar({ ...c, numero: recibo ? String(c.numero || '').trim() : formatearNumero(c.numero) }, otro, conPdf);
   };
 
@@ -419,25 +465,58 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
           </div>
 
           <fieldset className="cp-montos">
-            <legend>Montos {c.moneda === 'USD' ? 'en dólares' : 'en guaraníes'}, con IVA incluido</legend>
+            <legend>Montos {usd ? 'en dólares' : 'en guaraníes'}, con IVA incluido</legend>
+            <div className="cp-reparto cp-span-all">
+              <div className="lb-campo">
+                <label htmlFor="cp-totalfac">Total de la factura</label>
+                <MoneyInput id="cp-totalfac" className="cp-monto" decimales={usd} value={totalFac} onValue={alTotal} placeholder="0" />
+              </div>
+              <div className="cp-reparto-modo">
+                <span id="cp-reparto-lbl">Repartir</span>
+                <div className="cp-seg cp-seg-5" role="radiogroup" aria-labelledby="cp-reparto-lbl">
+                  {[['10', 'Todo 10%'], ['5', 'Todo 5%'], ['ex', 'Exento'], ['iva', 'Con el IVA del ticket'], ['mano', 'A mano']].map(([v, t]) => (
+                    <button key={v} type="button" role="radio" aria-checked={reparto === v} className={reparto === v ? 'is-on' : ''} onClick={() => elegirReparto(v)}>{t}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {reparto === 'iva' && (
+              <div className="cp-reparto-iva cp-span-all">
+                <div className="lb-campo">
+                  <label htmlFor="cp-iva10t">IVA 10% del ticket</label>
+                  <MoneyInput id="cp-iva10t" className="cp-monto" decimales={usd} value={ivaTicket.iva10} onValue={(n) => alIvaTicket('iva10', n)} placeholder="0" />
+                </div>
+                <div className="lb-campo">
+                  <label htmlFor="cp-iva5t">IVA 5% del ticket</label>
+                  <MoneyInput id="cp-iva5t" className="cp-monto" decimales={usd} value={ivaTicket.iva5} onValue={(n) => alIvaTicket('iva5', n)} placeholder="0" />
+                </div>
+                <p className="cp-reparto-ayuda">Copiá la «liquidación del IVA» del ticket: gravado 10% = IVA × 11, gravado 5% = IVA × 21 y lo que sobra del total es exento.</p>
+              </div>
+            )}
             <div className="lb-campo">
               <label htmlFor="cp-g10">Gravado 10%</label>
-              <MoneyInput id="cp-g10" className="cp-monto" decimales={c.moneda === 'USD'} value={c.g10} onValue={(n) => set({ g10: n })} placeholder="0" />
+              <MoneyInput id="cp-g10" className="cp-monto" decimales={usd} value={c.g10} onValue={(n) => alColumna('g10', n)} placeholder="0" />
               <small>IVA {gs(k.iva10)}</small>
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-g5">Gravado 5%</label>
-              <MoneyInput id="cp-g5" className="cp-monto" decimales={c.moneda === 'USD'} value={c.g5} onValue={(n) => set({ g5: n })} placeholder="0" />
+              <MoneyInput id="cp-g5" className="cp-monto" decimales={usd} value={c.g5} onValue={(n) => alColumna('g5', n)} placeholder="0" />
               <small>IVA {gs(k.iva5)}</small>
             </div>
             <div className="lb-campo">
               <label htmlFor="cp-ex">Exento</label>
-              <MoneyInput id="cp-ex" className="cp-monto" decimales={c.moneda === 'USD'} value={c.ex} onValue={(n) => set({ ex: n })} placeholder="0" />
+              <MoneyInput id="cp-ex" className="cp-monto" decimales={usd} value={c.ex} onValue={(n) => alColumna('ex', n)} placeholder="0" />
             </div>
             <div className="cp-total">
               <span>Total{c.moneda === 'USD' ? ' en guaraníes' : ''}</span>
               <strong>Gs. {gs(k.total)}</strong>
+              <small>IVA Gs. {gs(k.iva)}</small>
             </div>
+            {errorReparto && (
+              <div className={`cp-reparto-dif cp-span-all ${intentado ? 'is-error' : ''}`} role="status">
+                <AlertTriangle size={14} aria-hidden="true" /> {errorReparto}
+              </div>
+            )}
             {agroVisible && (
               <label className="cp-check cp-span-all">
                 <input type="checkbox" checked={!!c.agro} onChange={(e) => set({ agro: e.target.checked })} />

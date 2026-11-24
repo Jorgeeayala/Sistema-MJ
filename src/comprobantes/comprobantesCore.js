@@ -345,3 +345,36 @@ export function montoEnLetras(monto, moneda) {
   if (moneda === 'USD') return `${t} ${entero === 1 ? 'dólar americano' : 'dólares americanos'}${cent ? ` con ${String(cent).padStart(2, '0')}/100` : ''}`;
   return `${t} ${entero === 1 ? 'guaraní' : 'guaraníes'}`;
 }
+
+// Reparto del total de una factura entre gravado 10%, gravado 5% y exento
+// (montos con IVA incluido). modo:
+//   '10' | '5' | 'ex' → todo a esa columna;
+//   'iva'  → con el IVA que figura en el ticket (súper, farmacia): gravado 10%
+//            = IVA 10% × 11, gravado 5% = IVA 5% × 21, el resto es exento;
+//   'resto' → lo que falta para llegar al total va al 10% (se usa al cargar a
+//            mano el 5% o el exento).
+// Devuelve { g10, g5, ex, diferencia } (diferencia = total − suma; 0 = cuadra).
+export function repartirTotal(total, modo, { iva10 = 0, iva5 = 0, g5 = 0, ex = 0 } = {}, decimales = false) {
+  const r = (n) => (decimales ? Math.round(n * 100) / 100 : Math.round(n));
+  const T = Number(total) || 0;
+  let out;
+  if (modo === '5') out = { g10: 0, g5: T, ex: 0 };
+  else if (modo === 'ex') out = { g10: 0, g5: 0, ex: T };
+  else if (modo === 'iva') {
+    let a = r((Number(iva10) || 0) * 11);
+    let b = r((Number(iva5) || 0) * 21);
+    let resto = r(T - a - b);
+    // Redondeos del ticket (unos guaraníes de más): se ajusta el gravado.
+    const tolerancia = decimales ? 0.05 : 21;
+    if (resto < 0 && -resto <= tolerancia) {
+      if (a > 0) a = r(a + resto); else b = r(b + resto);
+      resto = 0;
+    }
+    out = { g10: a, g5: b, ex: Math.max(0, resto) };
+  } else if (modo === 'resto') {
+    const b = Number(g5) || 0;
+    const e = Number(ex) || 0;
+    out = { g10: Math.max(0, r(T - b - e)), g5: b, ex: e };
+  } else out = { g10: T, g5: 0, ex: 0 };
+  return { ...out, diferencia: r(T - out.g10 - out.g5 - out.ex) || 0 };
+}

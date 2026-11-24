@@ -61,6 +61,7 @@ original.
 | CAMBIO-27 | Facturas y recibos en dólares: el tipo de cambio se completa solo con la cotización de la DNIT del día anterior (compras: vendedor; ventas: comprador); editable, con botón «Usar». Apps Script nuevo `AppsScript-Cotizaciones.gs` | En prueba | No |
 | CAMBIO-28 | Vencimientos IVA: al marcar «Presentado» y volver a la lista, ya no queda «Al cliente» con días de retraso (la recarga pisaba el guardado); también cuenta el «Presentado» de la ficha del cliente; PDF con el estado «Al grupo» | En prueba | No |
 | CAMBIO-29 | Comprobantes → botón «Marangatu»: archivo .zip para importar el registro de comprobantes (RG 90) del mes, con revisión previa; NC con timbrado de la factura asociada; al importar de Marangatu las NC quedan del lado correcto | En prueba | No |
+| CAMBIO-30 | Comprobantes: «Total de la factura» y reparto entre gravado 10%, 5% y exento (todo a una tasa, con el IVA del ticket para súper/farmacia, o a mano con el resto al 10%); no guarda si no cuadra | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -717,4 +718,21 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - El .zip pasa `unzip -t`.
   - Pantalla (Playwright): 3 comprobantes cargados; la NC sin timbrado asociado aparece en «Para corregir»; Corregir → guardar → 2 en Ventas y 1 en Compras; descarga `80001184_REG_102026_V0001.zip` con las 3 filas correctas.
   - Importador: una NC en VENTAS queda «compra» (recibida) y una en COMPRAS queda «venta» (emitida).
+
+### CAMBIO-30 · Total de la factura y reparto entre 10%, 5% y exento
+
+- **Pedido:** cargar el total de la factura y que se reparta en las gravadas y el IVA. En el súper y la farmacia un mismo ticket mezcla tasas: el 5% es para la canasta básica (arroz, fideos, aceite, yerba, leche, huevos, harina, sal) y los medicamentos, y el resto va al 10%.
+- **En el formulario** (factura y nota de crédito), dentro de los montos:
+  - **Total de la factura** primero, y **Repartir** con estas opciones:
+    - **Todo 10%** (lo que viene marcado en un comprobante nuevo), **Todo 5%** o **Exento**.
+    - **Con el IVA del ticket:** se copian «IVA 10%» e «IVA 5%» de la liquidación del ticket. Gravado 10% = IVA × 11, gravado 5% = IVA × 21, y lo que sobra del total es exento. Si el ticket redondea unos guaraníes, se ajusta solo.
+    - **A mano:** al cargar el 5% o el exento, lo que falta para el total va al 10%. Escribir cualquier columna pasa a este modo.
+  - El cuadro de la derecha muestra el total y el **IVA total**.
+  - Si las columnas no suman el total, aparece «Faltan Gs. X…» o «suman Gs. X más…», y **no deja guardar** hasta que cuadre.
+  - Al editar un comprobante guardado, el total es la suma de sus columnas y el modo es «A mano». El total no se guarda aparte: es la suma, como siempre.
+  - En dólares funciona igual, con decimales.
+- Función `repartirTotal` en `comprobantesCore.js`.
+- **Prueba hecha:**
+  - Función (Node): 10.000 todo 10%, 5% y exento. Ticket con IVA 600 / 150 → 6.600 / 3.150 / 250. Ticket con redondeo (9.980, IVA 545 / 190) → 5.990 / 3.990 / 0. Resto al 10%. Montos en USD.
+  - Pantalla (Playwright): total 10.000 → Todo 10% → Todo 5% → IVA del ticket → 5% a mano (el 10% se recalcula a 7.650) → 10% a mano (aviso «Faltan Gs. 2.650», no guarda) → vuelve a cuadrar y guarda → al editar, total 10.000 y «A mano». Vista de celular (390 px) revisada.
 
