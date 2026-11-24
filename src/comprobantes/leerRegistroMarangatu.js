@@ -126,9 +126,13 @@ export function interpretarRegistroMarangatu(filas) {
     if (!informante.ruc && val(f, 'rucInformante')) {
       informante = { ruc: texto(val(f, 'rucInformante')).replace(/\D/g, ''), nombre: texto(val(f, 'nombreInformante')) };
     }
-    const op = operacion(val(f, 'tipoRegistro'));
+    const lado = operacion(val(f, 'tipoRegistro'));
     const fecha = fechaIso(val(f, 'fecha'));
     const { tipo, otro } = tipoDe(val(f, 'tipoComprobante'));
+    // En Marangatu, las NC RECIBIDAS se registran en Ventas y las EMITIDAS en
+    // Compras. En la app, una NC «venta» es la que emite el cliente y una
+    // «compra» la que recibe: por eso las NC cambian de lado.
+    const op = lado && tipo === 'nc' ? (lado === 'venta' ? 'compra' : 'venta') : lado;
     if (!op || !fecha) {
       omitidos.push({ fila: r + 1, motivo: !op ? `tipo de registro «${texto(val(f, 'tipoRegistro'))}»` : 'sin fecha' });
       continue;
@@ -147,8 +151,8 @@ export function interpretarRegistroMarangatu(filas) {
     if (si(val(f, 'monedaExtranjera'))) notas.push('Operación en moneda extranjera (montos en Gs. según Marangatu)');
     const cdc = texto(val(f, 'cdc'));
     if (cdc) notas.push('CDC ' + cdc);
-    const asociado = [texto(val(f, 'asociado')), texto(val(f, 'timbradoAsociado')) ? `timbrado ${texto(val(f, 'timbradoAsociado'))}` : '']
-      .filter(Boolean).join(' · ');
+    const asociado = texto(val(f, 'asociado'));
+    const timbradoAsociado = texto(val(f, 'timbradoAsociado')).replace(/\D/g, '').slice(0, 8);
     comprobantes.push({
       op,
       tipo,
@@ -165,6 +169,7 @@ export function interpretarRegistroMarangatu(filas) {
       agro: false,
       imputa: { iva: si(val(f, 'imputaIva')), ire: si(val(f, 'imputaIre')), irp: si(val(f, 'imputaIrp')) },
       asociado: tipo === 'nc' ? asociado.slice(0, 40) : '',
+      timbradoAsociado: tipo === 'nc' ? timbradoAsociado : '',
       nota: notas.join(' · ').slice(0, 200),
       // Para comparar con lo que informa Marangatu (no se guarda).
       _iva: numero(val(f, 'iva10')) + numero(val(f, 'iva5')),

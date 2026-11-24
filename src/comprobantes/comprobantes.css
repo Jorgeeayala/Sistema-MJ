@@ -863,3 +863,17 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Archivo para Marangatu (RG 90) · CAMBIO-29 */
+.cp-rg90 { max-width: 720px; }
+.cp-rg90-intro { margin: 0 0 12px; }
+.cp-rg90-resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+.cp-rg90-resumen .is-alerta strong { color: #b42318; }
+.cp-rg90-nota { font-size: 0.86rem; color: var(--muted, #5b6b7b); margin: 6px 0; }
+.cp-rg90-errores h3 { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; color: #b42318; margin: 12px 0 6px; }
+.cp-rg90-errores > ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.cp-rg90-errores > ul > li { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; border: 1px solid #f3c6c2; background: #fff6f5; border-radius: 10px; padding: 8px 10px; }
+.cp-rg90-errores > ul > li ul { margin: 4px 0 0; padding-left: 18px; font-size: 0.86rem; }
+.cp-rg90-corregir { flex-shrink: 0; }
+.cp-rg90-ok { display: flex; gap: 6px; align-items: center; margin-top: 12px; color: #0e6b4f; font-size: 0.9rem; }
+@media (max-width: 560px) { .cp-rg90-resumen { grid-template-columns: 1fr; } }

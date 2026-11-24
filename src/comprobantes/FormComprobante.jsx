@@ -376,6 +376,13 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                   onBlur={() => set({ asociado: formatearNumero(c.asociado) })} />
               </div>
             )}
+            {c.tipo === 'nc' && (
+              <div className="lb-campo">
+                <label htmlFor="cp-timbrado-asoc">Timbrado de esa factura</label>
+                <input id="cp-timbrado-asoc" value={c.timbradoAsociado || ''} placeholder="12345678" inputMode="numeric" autoComplete="off"
+                  onChange={(e) => set({ timbradoAsociado: e.target.value.replace(/\D/g, '').slice(0, 8) })} />
+              </div>
+            )}
             <div className="lb-campo">
               <label htmlFor="cp-ruc">RUC del {quien.toLowerCase()}</label>
               <input id="cp-ruc" value={c.ruc} placeholder="80012345-6" list="cp-contrapartes" maxLength={20} autoComplete="off"

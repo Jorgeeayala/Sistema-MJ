@@ -50,6 +50,7 @@ export function comprobanteVacio(base = {}) {
     agro: false,
     imputa: { iva: true, ire: false, irp: false, ...(base.imputa || {}) },
     asociado: '',
+    timbradoAsociado: '',
     nota: '',
     // Recibos
     emisor: base.emisor || 'cliente',
@@ -110,6 +111,7 @@ export function normalizar(c) {
       agro: !!c.agro && num(c.g5) > 0,
       imputa: { iva: !!imp.iva, ire: !!imp.ire, irp: !!imp.irp },
       asociado: tipo === 'nc' ? txt(c.asociado, 40) : '',
+      timbradoAsociado: tipo === 'nc' ? String(c.timbradoAsociado ?? '').replace(/\D/g, '').slice(0, 8) : '',
     };
   }
   if (c.cargadoPor) out.cargadoPor = txt(c.cargadoPor, 80);

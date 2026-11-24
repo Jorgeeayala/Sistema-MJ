@@ -60,6 +60,7 @@ original.
 | CAMBIO-26 | Nombre → RUC: al escribir el nombre se buscan contribuyentes en TuRuc (aunque ya haya RUC); al elegir uno se actualizan nombre y RUC con DV; aviso si el nombre no corresponde al RUC | En prueba | No |
 | CAMBIO-27 | Facturas y recibos en dólares: el tipo de cambio se completa solo con la cotización de la DNIT del día anterior (compras: vendedor; ventas: comprador); editable, con botón «Usar». Apps Script nuevo `AppsScript-Cotizaciones.gs` | En prueba | No |
 | CAMBIO-28 | Vencimientos IVA: al marcar «Presentado» y volver a la lista, ya no queda «Al cliente» con días de retraso (la recarga pisaba el guardado); también cuenta el «Presentado» de la ficha del cliente; PDF con el estado «Al grupo» | En prueba | No |
+| CAMBIO-29 | Comprobantes → botón «Marangatu»: archivo .zip para importar el registro de comprobantes (RG 90) del mes, con revisión previa; NC con timbrado de la factura asociada; al importar de Marangatu las NC quedan del lado correcto | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -693,4 +694,27 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha** (Playwright, backend simulado, guardado con 2,5 s de demora como Apps Script):
   - Antes del arreglo: Presentado → volver → «Al cliente | 17 días de retraso».
   - Después: «Presentado | sin retraso» enseguida, a los 4 s y tras Actualizar. En el servidor quedaron los guardados `env` y `pres` en orden.
+
+### CAMBIO-29 · Archivo RG 90 para importar en Marangatu
+
+- Primer paso para reemplazar la carga de facturas del SIGA: lo cargado en **Comprobantes** se sube a Marangatu con un archivo, sin volver a tipearlo.
+- **Botón «Marangatu»** (junto a Excel) → ventana de revisión del mes del cliente:
+  - Cuántos van a **Ventas** (facturas emitidas y NC recibidas) y a **Compras** (facturas recibidas y NC emitidas), según la guía de la DNIT.
+  - **Para corregir**: los que Marangatu rechazaría, con el motivo y un botón **Corregir** que abre el comprobante. Al guardar, la ventana se actualiza.
+    - Motivos: timbrado que no tiene 8 dígitos, número sin la forma 001-001-0000001, total en cero, falta el tipo de cambio, proveedor sin RUC en compras, falta el impuesto imputado en ventas, NC sin número o timbrado de la factura que corrige.
+  - No van los recibos de dinero ni los comprobantes con fecha de otro mes; se avisa cuántos son.
+  - **Descargar .zip**:
+    - Nombre `RUC_REG_MMAAAA_V0001` (sin DV); el número cambia en cada descarga.
+    - Adentro, un .txt UTF-8 separado por tabulaciones, sin encabezado: ventas de 19 columnas y compras de 20 (con «No imputa»).
+    - Montos en guaraníes enteros; los de dólares se pasan con el tipo de cambio y van con moneda extranjera «S».
+    - Si son más de 5.000 comprobantes, se divide en varios archivos.
+  - Tipo de comprobante: factura 109, NC 110. Lo importado de Marangatu con otro tipo en la nota (ticket 112, autofactura 101, nota de débito 111, despacho 107…) conserva su código.
+  - Identificación: RUC con DV → 11 (sin DV); sólo números → cédula 12; vacío → «Sin nombre» 15 con «X».
+- **Nota de crédito:** casilla nueva «Timbrado de esa factura», que el archivo exige. Se guarda en el Apps Script (actualizar `AppsScript-Comprobantes.gs`).
+- **Corrección al importar el detalle de Marangatu:** en Marangatu las NC recibidas se registran en Ventas y las emitidas en Compras, y la app las importaba al revés. Una NC de un proveedor entraba como emitida por el cliente y restaba ventas en vez de compras. Ahora quedan del lado correcto y traen el timbrado de la factura asociada en su casilla.
+- **Prueba hecha:**
+  - Generador (Node): factura de venta, factura de compra a crédito, NC recibida, NC emitida (con el timbrado en el texto viejo «· timbrado …»), compra en USD (110 × 6.412,54 = 705.379), venta sin RUC (15/X), compra sin imputar (No imputa S), ticket 112 (sólo total), recibo excluido, comprobante de otro mes excluido, uno con errores.
+  - El .zip pasa `unzip -t`.
+  - Pantalla (Playwright): 3 comprobantes cargados; la NC sin timbrado asociado aparece en «Para corregir»; Corregir → guardar → 2 en Ventas y 1 en Compras; descarga `80001184_REG_102026_V0001.zip` con las 3 filas correctas.
+  - Importador: una NC en VENTAS queda «compra» (recibida) y una en COMPRAS queda «venta» (emitida).
 
