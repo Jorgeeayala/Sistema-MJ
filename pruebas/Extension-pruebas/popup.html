@@ -390,8 +390,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h12"/></svg>
           Relevamiento de navegación
         </summary>
-        <p class="muted">Mapea las pantallas de Marangatu: iniciá el registro, navegá normalmente por el recorrido y marcá las páginas clave (por ejemplo «madre»). Registra la estructura (menús, botones, rutas) y nunca valores de campos; el texto dentro de tablas se omite. Revisá el listado antes de compartirlo: un botón o enlace fuera de una tabla podría llevar un nombre.</p>
+        <p class="muted">Mapea cómo funciona Marangatu, en dos partes. <b>1)</b> «Relevar menú»: la ventana madre recorre sola su menú lateral (sólo entra a los submenús, no abre módulos). <b>2)</b> «Iniciar registro»: mientras navegás tus recorridos registra pantallas, ventanas que se abren (y desde cuál), llamadas internas y si cada pantalla depende de la ventana que la abrió. Nunca guarda valores de campos, tokens ni datos de clientes: de las direcciones sólo la ruta y los nombres de parámetros. Al terminar, «Descargar archivo» y pasalo.</p>
         <div class="estado"><div id="relEstado" class="muted">Registro detenido.</div></div>
+        <div class="acciones">
+          <button id="relMenu">Relevar menú</button>
+        </div>
         <div class="acciones">
           <button id="relIniciar" class="primary">Iniciar registro</button>
           <button id="relDetener" disabled>Detener</button>
@@ -401,6 +404,7 @@
         </label>
         <button id="relMarcar" disabled>Marcar página actual</button>
         <div class="acciones">
+          <button id="relDescargar" class="primary">Descargar archivo</button>
           <button id="relCopiar">Copiar listado</button>
           <button id="relBorrar">Borrar registro</button>
         </div>

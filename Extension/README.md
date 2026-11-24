@@ -26,6 +26,13 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.30
+
+- Relevamiento ampliado (popup → Herramientas → Relevamiento de navegación), en dos partes:
+  1. «Relevar menú»: la ventana madre recorre sola su menú lateral y guarda el árbol completo (sólo entra a submenús; las opciones finales se anotan sin abrirlas) y vuelve a Inicio.
+  2. «Iniciar registro»: además de la estructura de cada pantalla, registra el árbol de pestañas (quién abrió a quién, si es emergente, navegaciones y cierres; relevBg.js), y desde el mundo de la página (relevamientoMain.js, sólo mientras se registra) cada window.open (ruta, nombre de ventana), window.close, llamadas internas (método y ruta), envíos de formularios y si la pantalla usa window.opener. De las direcciones sólo la ruta y los NOMBRES de los parámetros, nunca valores.
+  - «Descargar archivo» baja todo en un .json para compartir.
+
 ## Novedades 2.29
 
 - Al volver a la ventana madre (desde una hija, por el asistente o por el «volver al menú» interceptado), su menú lateral queda en «Inicio»: se limpia la búsqueda y se toca el Inicio del breadcrumb (vm.opcion(null)), así se ve la lista de módulos por defecto en vez del submódulo donde había quedado. El asistente hace lo mismo antes de buscar un módulo desde la madre.

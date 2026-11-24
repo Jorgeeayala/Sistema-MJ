@@ -90,11 +90,133 @@
     };
   }
 
+  // Pestaña / ventana de esta página (relevBg.js), para unir cada registro con
+  // el árbol de pestañas.
+  let miTab = null;
+  async function pedirMiTab() {
+    if (miTab) return miTab;
+    try { miTab = await chrome.runtime.sendMessage({ action: 'RELEV_MI_TAB' }); } catch { miTab = null; }
+    return miTab;
+  }
+
+  async function guardarRegistro(rec) {
+    const t = await pedirMiTab();
+    const clave = PREFIX + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    try { await chrome.storage.local.set({ [clave]: { ts: Date.now(), tab: t ? t.tab : null, ventana: t ? t.ventana : null, ...rec } }); } catch { /* extensión recargada */ }
+  }
+
   async function registrar(rec) {
     if (escritos >= MAX_POR_PAGINA) return;
     escritos += 1;
-    const clave = PREFIX + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    try { await chrome.storage.local.set({ [clave]: { ts: Date.now(), ...rec } }); } catch { /* extensión recargada */ }
+    await guardarRegistro(rec);
+  }
+
+  // --- Eventos del mundo de la página (relevamientoMain.js) -----------------
+  // Llegan como texto; se vuelven a filtrar acá (sólo campos conocidos).
+  const MAX_EVENTOS = 300;
+  let eventos = 0;
+  const CAMPOS_EVENTO = {
+    tipo: 30, desde: 80, destino: 80, nombreVentana: 40, metodo: 10, como: 10, target: 30,
+  };
+  window.addEventListener('eku-relev', (e) => {
+    if (!activo || eventos >= MAX_EVENTOS || typeof e.detail !== 'string') return;
+    let d = null;
+    try { d = JSON.parse(e.detail); } catch { return; }
+    if (!d || typeof d.tipo !== 'string') return;
+    const rec = { origen: 'pagina' };
+    for (const [k, max] of Object.entries(CAMPOS_EVENTO)) if (d[k] != null) rec[k] = limpiar(d[k], max);
+    for (const k of ['externo', 'emergente', 'marco', 'hayOpener', 'mencionaOpener', 'mencionaClose', 'mencionaOpen']) if (d[k] != null) rec[k] = !!d[k];
+    if (Array.isArray(d.claves)) rec.claves = unicos(d.claves.map((c) => limpiar(c, 30)), 15);
+    if (Array.isArray(d.scriptsExternos)) rec.scriptsExternos = unicos(d.scriptsExternos.map((c) => limpiar(c, 80)), 25);
+    eventos += 1;
+    void guardarRegistro(rec);
+  });
+
+  // --- Árbol del menú lateral de la madre ----------------------------------
+  // Recorre el menú (AngularJS) entrando SÓLO en los submenús (los que tienen
+  // «›»: data-ng-if="!item.url"). Las opciones finales abren un módulo en
+  // otra ventana: ésas sólo se anotan, nunca se tocan. Vuelve a Inicio al
+  // terminar. Guarda un registro «arbol_menu».
+  const itemsMenu = () => [...document.querySelectorAll('.menu-vertical [data-ng-repeat^="item in vm.datos.menu"], .menu-vertical [ng-repeat^="item in vm.datos.menu"]')].filter(visible);
+  const nombreItem = (it) => limpiar((it.querySelector('.ng-binding') || it).textContent, 80);
+  const esSubmenu = (it) => !!it.querySelector('.fa-angle-right');
+  const migasMenu = () => document.querySelectorAll('ol.breadcrumb.menu-sistema > li');
+  const firmaMenu = () => migasMenu().length + '|' + itemsMenu().map(nombreItem).join('|');
+  const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function esperarCambio(antes, ms = 5000) {
+    const limite = Date.now() + ms;
+    while (Date.now() < limite) {
+      await esperar(150);
+      if (firmaMenu() !== antes) { await esperar(250); return true; }
+    }
+    return false;
+  }
+
+  async function aInicio() {
+    if (typeof globalThis.EkuMenuInicio === 'function') { await globalThis.EkuMenuInicio(); return; }
+    const inicio = document.querySelector('ol.breadcrumb.menu-sistema a[data-ng-click="vm.opcion(null)"]');
+    if (inicio && migasMenu().length > 1) { const f = firmaMenu(); inicio.click(); await esperarCambio(f); }
+  }
+
+  async function abrirRuta(ruta) {
+    await aInicio();
+    for (const nombre of ruta) {
+      const it = itemsMenu().find((x) => nombreItem(x) === nombre && esSubmenu(x));
+      if (!it) return false;
+      const f = firmaMenu();
+      it.click();
+      if (!(await esperarCambio(f))) return false;
+    }
+    return true;
+  }
+
+  let explorando = false;
+  async function explorarMenu() {
+    if (explorando) return;
+    if (!itemsMenu().length && !document.querySelector('ol.breadcrumb.menu-sistema')) {
+      alert('Ekuatia: esta ventana no tiene el menú principal de Marangatu. Abrí el menú (ventana madre) y volvé a intentar.');
+      return;
+    }
+    explorando = true;
+    const aviso = document.createElement('div');
+    aviso.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:2147483647;background:#1f2937;color:#fff;padding:8px 14px;border-radius:999px;font:13px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.3)';
+    document.documentElement.appendChild(aviso);
+    const t0 = Date.now();
+    let opciones = 0;
+    let submenus = 0;
+    let fallidos = 0;
+    const MAX_OPCIONES = 800;
+    const MAX_NIVEL = 6;
+
+    async function explorar(ruta) {
+      if (!(await abrirRuta(ruta))) { fallidos += 1; return null; }
+      const lista = itemsMenu().map((it) => ({ nombre: nombreItem(it), sub: esSubmenu(it) }));
+      const nodos = [];
+      for (const x of lista) {
+        if (opciones >= MAX_OPCIONES) break;
+        opciones += 1;
+        aviso.textContent = `Ekuatia · relevando el menú: ${opciones} opciones (${submenus} submenús)…`;
+        const nodo = { nombre: x.nombre, tipo: x.sub ? 'submenu' : 'opcion' };
+        if (x.sub && ruta.length < MAX_NIVEL) {
+          submenus += 1;
+          nodo.hijos = await explorar([...ruta, x.nombre]);
+        }
+        nodos.push(nodo);
+      }
+      return nodos;
+    }
+
+    let arbol = null;
+    try {
+      arbol = await explorar([]);
+    } finally {
+      try { await aInicio(); } catch { /* queda donde está */ }
+      aviso.remove();
+      explorando = false;
+    }
+    await guardarRegistro({ tipo: 'arbol_menu', origen: 'menu', path: location.pathname, opciones, submenus, fallidos, segundos: Math.round((Date.now() - t0) / 1000), arbol });
+    alert(`Ekuatia: menú relevado — ${opciones} opciones en ${submenus} submenús${fallidos ? ` (${fallidos} submenús no se pudieron abrir)` : ''}. Ya está en el registro del relevamiento.`);
   }
 
   function fotoDePagina(tipo, extra = {}) {
@@ -104,6 +226,7 @@
   }
 
   function alClick(e) {
+    if (explorando) return; // clics del recorrido automático del menú: no son de la persona
     const el = e.target && e.target.closest ? e.target.closest('a, button, input, li, [role="menuitem"], [data-ng-click], [ng-click]') : null;
     if (!el) return;
     const href = el.getAttribute && el.getAttribute('href');
@@ -162,6 +285,11 @@
 
   // El popup pide una foto con una etiqueta ("madre", "vision-integral"...).
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg && msg.action === 'RELEV_EXPLORAR_MENU' && sender.id === chrome.runtime.id) {
+      sendResponse({ ok: true }); // el recorrido tarda: se responde ya
+      setTimeout(() => { void explorarMenu(); }, 300);
+      return false;
+    }
     if (!msg || msg.action !== 'RELEV_FOTO') return false;
     fotoDePagina('marca', { etiqueta: limpiar(msg.etiqueta, 40) }).then(() => sendResponse({ ok: true }));
     return true;

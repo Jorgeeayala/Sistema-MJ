@@ -58,9 +58,42 @@
     await render();
   });
 
+  // Parte 1: la ventana madre recorre su menú lateral (relevBg.js →
+  // relevamientoNav.js). El resultado queda en el registro.
+  el('relMenu').addEventListener('click', async () => {
+    el('relMenu').disabled = true;
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ action: 'RELEV_MENU' }); } catch { r = null; }
+    el('relMenu').disabled = false;
+    if (!r || !r.ok) {
+      el('relEstado').textContent = (r && r.error) || 'No se pudo iniciar el relevamiento del menú.';
+      el('relEstado').className = 'bad';
+      return;
+    }
+    el('relEstado').textContent = 'Relevando el menú en la ventana madre… (avisa al terminar)';
+    el('relEstado').className = 'ok';
+  });
+
+  function armarSalida(lista) {
+    return JSON.stringify({ version: 'rel-2', extension: chrome.runtime.getManifest().version, generado: new Date().toISOString(), cantidad: lista.length, registros: lista }, null, 1);
+  }
+
+  el('relDescargar').addEventListener('click', async () => {
+    const lista = await registros();
+    const blob = new Blob([armarSalida(lista)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'relevamiento-marangatu-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    el('relDescargar').textContent = 'Descargado (' + lista.length + ')';
+  });
+
   el('relCopiar').addEventListener('click', async () => {
     const lista = await registros();
-    const salida = JSON.stringify({ version: 'rel-1', generado: new Date().toISOString(), cantidad: lista.length, registros: lista }, null, 1);
+    const salida = armarSalida(lista);
     el('relTexto').value = salida;
     el('relTexto').hidden = false;
     try {
