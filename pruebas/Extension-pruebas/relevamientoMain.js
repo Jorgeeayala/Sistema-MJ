@@ -32,10 +32,28 @@
     } catch { return { destino: '', claves: [], externo: false }; }
   }
 
+  // Este script arranca con la página (document_start) y relevamientoNav.js
+  // recién al final de la carga: hasta que avisa «eku-relev-listo», los
+  // eventos se guardan en una cola para no perderlos (p. ej. el análisis del
+  // código de cada ventana nueva).
+  let listo = false;
+  const cola = [];
+  function despachar(detalle) {
+    try { window.dispatchEvent(new CustomEvent('eku-relev', { detail: detalle })); } catch { /* sin eventos */ }
+  }
+  window.addEventListener('eku-relev-listo', () => {
+    if (listo) return;
+    listo = true;
+    cola.splice(0).forEach(despachar);
+  });
+  // Si se inyecta en una pestaña que ya estaba abierta, el otro lado ya
+  // escuchaba desde antes: se le pregunta.
+  setTimeout(() => { try { window.dispatchEvent(new CustomEvent('eku-relev-hola')); } catch { /* sin eventos */ } }, 0);
   function enviar(rec) {
-    try {
-      window.dispatchEvent(new CustomEvent('eku-relev', { detail: JSON.stringify({ desde: limpiar(location.pathname), marco: window !== window.top, ...rec }) }));
-    } catch { /* sin eventos */ }
+    let detalle = '';
+    try { detalle = JSON.stringify({ desde: limpiar(location.pathname), marco: window !== window.top, ...rec }); } catch { return; }
+    if (listo) despachar(detalle);
+    else if (cola.length < 200) cola.push(detalle);
   }
 
   // window.open

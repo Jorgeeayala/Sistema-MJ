@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.31
+
+- Relevamiento: los datos que la página emite al arrancar (análisis de su código: uso de window.opener / window.close / window.open) ya no se pierden en las ventanas nuevas; quedan en cola hasta que el registro está escuchando.
+
 ## Novedades 2.30
 
 - Relevamiento ampliado (popup → Herramientas → Relevamiento de navegación), en dos partes:

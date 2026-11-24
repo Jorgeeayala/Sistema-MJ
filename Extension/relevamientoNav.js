@@ -131,6 +131,10 @@
     eventos += 1;
     void guardarRegistro(rec);
   });
+  // Avisa al mundo de la página que ya se escucha: suelta lo que tenía en
+  // cola (si el relevamiento está activo; si no, se descarta acá).
+  const avisarListo = () => { try { window.dispatchEvent(new CustomEvent('eku-relev-listo')); } catch { /* sin eventos */ } };
+  window.addEventListener('eku-relev-hola', () => { if (activo) avisarListo(); });
 
   // --- Árbol del menú lateral de la madre ----------------------------------
   // Recorre el menú (AngularJS) entrando SÓLO en los submenús (los que tienen
@@ -259,6 +263,7 @@
     if (activo) return;
     activo = true;
     escritos = 0;
+    avisarListo();
     setTimeout(() => { if (activo) fotoDePagina('pagina'); }, 1200); // AngularJS dibuja tarde
     document.addEventListener('click', alClick, true);
     window.addEventListener('hashchange', alCambiarDom);
