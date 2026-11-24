@@ -385,6 +385,18 @@
     <div class="panel" data-panel="herramientas" role="tabpanel" hidden>
       <p class="muted" style="margin: 0 2px">Herramientas para configurar la extensión. No hacen falta en el uso diario.</p>
 
+      <details class="card" id="cardPestanaUnica" open>
+        <summary>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M3 9h18"/></svg>
+          Modo pestaña única (prueba)
+        </summary>
+        <p class="muted">Marangatu abre cada módulo en otra pestaña. Con este modo todo se abre en la <b>misma pestaña</b> (la sesión no se pierde) y «Cerrar Ventana» te devuelve al menú principal. Los sitios de afuera (dnit.gov.py, redes) se siguen abriendo aparte. Evitá el botón Atrás del navegador: usá el menú o el Asistente MJ. Si algo no anda, apagalo y recargá Marangatu (F5).</p>
+        <label style="display:flex;align-items:center;gap:8px;color:inherit;font-size:13px">
+          <input type="checkbox" id="puActivo"> Usar una sola pestaña en Marangatu
+        </label>
+        <div class="estado"><div id="puEstado" class="muted"></div></div>
+      </details>
+
       <details class="card" id="cardRelNav">
         <summary>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h12"/></svg>
@@ -435,6 +447,7 @@
   <script src="popupDescarga.js"></script>
   <script src="popupDirecta.js"></script>
   <script src="popupRelevamiento.js"></script>
+  <script src="popupPestanaUnica.js"></script>
   <script src="popupPagina.js"></script>
   <script src="popupBuscador.js"></script>
 </body>

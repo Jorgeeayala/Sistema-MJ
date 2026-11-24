@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.32
+
+- Modo pestaña única (prueba, apagado por defecto; popup → Herramientas): todo Marangatu en una sola pestaña. window.open hacia Marangatu (módulos «_menu_principal», subpantallas «blank»), enlaces y formularios con target van a la misma pestaña con su _cyp; «Cerrar Ventana» (window.close) vuelve al menú principal; los sitios externos se abren aparte. Basado en el relevamiento: esas pantallas no usan window.opener. Apagarlo y recargar vuelve al comportamiento normal (pestanaUnicaMain.js + pestanaUnicaBg.js).
+
 ## Novedades 2.31
 
 - Relevamiento: los datos que la página emite al arrancar (análisis de su código: uso de window.opener / window.close / window.open) ya no se pierden en las ventanas nuevas; quedan en cola hasta que el registro está escuchando.
