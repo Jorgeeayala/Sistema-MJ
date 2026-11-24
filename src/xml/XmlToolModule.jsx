@@ -273,7 +273,6 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
   useEffect(() => { procesarRef.current = procesarTextos; });
   const cargarRevisionRef = useRef(revision.cargar);
   useEffect(() => { cargarRevisionRef.current = revision.cargar; });
-  const [subida, setSubida] = useState(null); // XML de la descarga directa → sistema
   const [actualizando, setActualizando] = useState(false);
   const railItemRefs = useRef({});
   const contenidosCacheRef = useRef(new Map());
@@ -538,9 +537,11 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
   // Las facturas se muestran recién cuando termina el lote entero, para
   // revisarlas todas juntas. loteNuevo: lote recién creado en Marangatu; la
   // pantalla queda solo con sus facturas.
-  async function descargarDirecta(cdcsEntrada, { loteId: loteIdParam, loteNuevo = false } = {}) {
+  async function descargarDirecta(cdcsEntrada, { loteId: loteIdParam, loteNuevo: esNuevo = false } = {}) {
     const loteId = loteIdParam || loteSistemaSel;
     if (!loteId || directa || trayendo || procesando) return;
+    // Otro lote que el que está en pantalla: lo reemplaza (no se mezclan).
+    const loteNuevo = esNuevo || (docs.length > 0 && revision.loteId !== loteId);
     setError('');
     setAviso('');
     setDirecta({ hechos: 0, total: 0 });
@@ -586,7 +587,6 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
         const notasCache = [`${textosPrevios.length} factura(s) recuperadas de la sesión local, sin gastar tokens.`];
         informarCarga(procesarTextos(textosPrevios, { reemplazar: loteNuevo }), notasCache);
         revision.cargar(loteId, itemsLote);
-        void subirXmlsAlSistema(loteId, textosPrevios, itemsLote);
         return;
       }
       const inicio = await descargarDirectoPedir(cdcsParaBajar);
@@ -607,10 +607,9 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
         .map((r) => ({ name: `${r.cdc}.xml`, content: r.xml }))];
       // Todo el lote entra junto, recién ahora.
       procesarTextos(textos, { reemplazar: loteNuevo });
+      // Los XML quedan solo en esta pestaña (y en la sesión local de 30 min):
+      // no se suben al sistema ni a Drive. La revisión sí se guarda en el lote.
       revision.cargar(loteId, itemsLote);
-      // Los XML se guardan en el lote del sistema en segundo plano: así se
-      // pueden volver a traer (otro día u otra PC) sin descargar de nuevo.
-      void subirXmlsAlSistema(loteId, textos, itemsLote);
       const fallidos = (resultados || []).filter((r) => !r.ok).length;
       const duracionSeg = (performance.now() - t0Directa) / 1000;
       const okItems = (resultados || []).filter((r) => r.ok);
@@ -629,45 +628,6 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       setError(err?.message || 'No se pudo completar la descarga directa.');
     } finally {
       setDirecta(null);
-    }
-  }
-
-  // Sube a Drive (vía Apps Script) los XML recién descargados que el lote
-  // todavía no tiene, de a 3 en paralelo. Si falla (p. ej. falta autorizar
-  // Drive), se avisa y se corta: la revisión sigue funcionando igual.
-  async function subirXmlsAlSistema(loteId, textos, items) {
-    const yaTienen = new Set((items || []).filter((i) => i.tieneXml).map((i) => i.cdc));
-    const delLote = new Set((items || []).map((i) => i.cdc));
-    const lista = [];
-    for (const t of textos || []) {
-      const m = String(t.name || '').match(/(\d{44})/) || String(t.content || '').match(/Id="(\d{44})"/);
-      const cdc = m && m[1];
-      if (cdc && delLote.has(cdc) && !yaTienen.has(cdc) && !lista.some((x) => x.cdc === cdc)) lista.push({ cdc, xml: t.content });
-    }
-    if (!lista.length) return;
-    let cursor = 0;
-    let hechos = 0;
-    let fallo = '';
-    setSubida({ hechos: 0, total: lista.length, error: '' });
-    const trabajar = async () => {
-      while (cursor < lista.length && !fallo) {
-        const it = lista[cursor];
-        cursor += 1;
-        try {
-          await api.cdc.subirXml(loteId, it.cdc, it.xml);
-          hechos += 1;
-          setSubida({ hechos, total: lista.length, error: '' });
-        } catch (err) {
-          fallo = err?.message || 'error desconocido';
-        }
-      }
-    };
-    await Promise.all([trabajar(), trabajar(), trabajar()]);
-    if (fallo) {
-      setSubida({ hechos, total: lista.length, error: fallo });
-    } else {
-      setSubida(null);
-      void actualizarLotesSistema();
     }
   }
 
@@ -772,7 +732,7 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
             <h2>Lotes del sistema</h2>
             <p>
               {lotesSistema.length > 0
-                ? 'Elegí un lote: «Traer» usa los XML ya descargados (vía Drive) y «Descarga directa» los baja ahora por la extensión. «Actualizar» es el refresco de la lista.'
+                ? 'El lote que creás en Marangatu se abre y se descarga solo por la extensión. Los XML quedan solo en esta pestaña: al cambiar de lote se reemplazan y no se guardan en Drive. «Descarga directa» vuelve a bajar el lote elegido; «Traer» es solo para lotes viejos que ya estaban en Drive.'
                 : 'Todavía no aparecen lotes. Tocá Actualizar; si ya creaste uno y sigue vacío, revisamos la instalación paso a paso.'}
             </p>
             {errorLotes && <p>No se pudo consultar el backend: {errorLotes}</p>}
@@ -849,13 +809,6 @@ export default function XmlToolModule({ withDesktopSidebar = false, loteAuto = n
       {sesionExpiraEn && docs.length > 0 && (
         <p className="xml-sesion-chip" role="status">
           Sesión guardada en este equipo · se borra sola en {Math.max(0, Math.ceil((sesionExpiraEn - ahoraTick) / 60000))} min. Lo que ves no se pierde si salís y volvés antes.
-        </p>
-      )}
-      {subida && (
-        <p className={`xml-sesion-chip ${subida.error ? 'xml-msg error' : ''}`} role="status">
-          {subida.error
-            ? `No se pudieron guardar los XML en el sistema (${subida.hechos} de ${subida.total}): ${subida.error}. La revisión funciona igual, pero para volver a traer el lote sin descargarlo de nuevo hace falta ejecutar una vez autorizarDriveCdc() en el Apps Script.`
-            : `Guardando los XML en el lote del sistema: ${subida.hechos} de ${subida.total}. Podés ir revisando mientras tanto.`}
         </p>
       )}
       {revisionTerminada && (
