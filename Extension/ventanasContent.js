@@ -29,6 +29,42 @@
     } catch { return false; } // opener de otro sitio
   }
 
+  // --- Menú de la madre en su estado inicial -------------------------------
+  // El menú lateral (AngularJS) recuerda el submódulo donde quedó (breadcrumb
+  // «Inicio › Declaraciones Informativas…») y la búsqueda escrita. Al volver
+  // a la madre se deja como recién entrado: búsqueda vacía y clic en
+  // «Inicio» (vm.opcion(null)), que muestra la lista de módulos por defecto.
+  const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+  const migas = () => document.querySelectorAll('ol.breadcrumb.menu-sistema > li');
+  const enlaceInicio = () => document.querySelector('ol.breadcrumb.menu-sistema a[data-ng-click="vm.opcion(null)"], ol.breadcrumb.menu-sistema a[ng-click="vm.opcion(null)"]');
+  const busqueda = () => document.querySelector('.menu-vertical input[data-ng-model="vm.datos.busqueda"], .menu-vertical input[ng-model="vm.datos.busqueda"]');
+
+  async function menuAInicio() {
+    const caja = busqueda();
+    if (caja && caja.value) {
+      caja.value = '';
+      caja.dispatchEvent(new Event('input', { bubbles: true }));
+      caja.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const inicio = enlaceInicio();
+    if (!inicio) return { ok: false, sinMenu: true };
+    if (migas().length > 1) {
+      inicio.click();
+      for (let i = 0; i < 15 && migas().length > 1; i += 1) await dormir(200);
+    }
+    return { ok: migas().length <= 1 };
+  }
+
+  // También lo usa el asistente (asistenteMj.js, mismo mundo aislado) antes
+  // de buscar un módulo en el menú.
+  globalThis.EkuMenuInicio = menuAInicio;
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || sender.id !== chrome.runtime.id || msg.action !== 'MARANGATU_MENU_INICIO') return false;
+    menuAInicio().then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  });
+
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const a = e.target && e.target.closest && e.target.closest('a[href]');

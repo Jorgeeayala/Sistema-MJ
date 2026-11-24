@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.29
+
+- Al volver a la ventana madre (desde una hija, por el asistente o por el «volver al menú» interceptado), su menú lateral queda en «Inicio»: se limpia la búsqueda y se toca el Inicio del breadcrumb (vm.opcion(null)), así se ve la lista de módulos por defecto en vez del submódulo donde había quedado. El asistente hace lo mismo antes de buscar un módulo desde la madre.
+
 ## Novedades 2.28
 
 - Copiar a Marangatu ya no queda «esperando»: el Formulario 120 pendiente vence a los 2 min si no se llega a Presentar Declaración, a los 30 s de elegir 211 · Mensual · año · mes si no se abre la declaración, y se borra apenas se completa. Así no se autocompleta después al entrar a Presentar Declaración por cuenta propia.

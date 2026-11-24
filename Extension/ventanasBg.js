@@ -8,7 +8,9 @@
 // desorden. Reglas:
 //   1. Una sola madre. La extensión usa SIEMPRE la madre que existe para ir
 //      al menú (asistente, login, cierre de sesión) en vez de convertir la
-//      pestaña actual en otra madre.
+//      pestaña actual en otra madre. Al volver a ella, su menú lateral se deja
+//      en «Inicio» (vm.opcion(null)): si no, queda en el submódulo donde
+//      estaba antes de abrir la otra ventana.
 //   2. Si una hija vuelve al menú principal (por el enlace de Marangatu o por
 //      cualquier otro camino) y ya hay madre: se enfoca la madre y esa hija se
 //      cierra (ventanasContent.js intercepta el clic; acá está el respaldo).
@@ -76,6 +78,18 @@ async function ventEnfocar(tab) {
   try { await chrome.windows.update(tab.windowId, { focused: true }); } catch { /* sin ventana */ }
 }
 
+// Deja el menú lateral de la madre en «Inicio» (ventanasContent.js): sin
+// búsqueda escrita y con la lista de módulos por defecto. Espera la respuesta
+// (hasta ~4 s) para que el asistente encuentre los módulos donde los busca.
+async function ventMenuAInicio(tabId) {
+  try {
+    await Promise.race([
+      chrome.tabs.sendMessage(tabId, { action: 'MARANGATU_MENU_INICIO' }, { frameId: 0 }),
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+  } catch { /* la página está cargando o no tiene el menú */ }
+}
+
 async function ventCerrar(tabIds) {
   for (const id of tabIds) {
     try { await chrome.tabs.remove(id); } catch { /* ya cerrada */ }
@@ -119,6 +133,7 @@ async function ventAlNavegar(tabId, url, tab) {
     if (madre) {
       await ventEnfocar(madre);
       await ventCerrar([tabId]);
+      await ventMenuAInicio(madre.id);
       return;
     }
   }
@@ -145,6 +160,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const madre = await ventMadre(sender.tab.id);
     if (!madre) { sendResponse({ ok: false, sinMadre: true }); return; }
     await ventEnfocar(madre);
+    await ventMenuAInicio(madre.id);
     if (msg.destino) {
       try { await chrome.tabs.sendMessage(madre.id, { action: 'MJAS_SEGUIR_DESDE_MENU', destino: String(msg.destino) }, { frameId: 0 }); } catch { /* sin asistente */ }
     }

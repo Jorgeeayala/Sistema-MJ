@@ -334,10 +334,15 @@
     });
   } catch { /* extensión recargada */ }
 
+  // Antes de buscar el módulo, el menú lateral vuelve a «Inicio» (si quedó en
+  // un submódulo, la lista de módulos no está a la vista). ventanasContent.js.
   function desdeInicio(dest) {
-    if (dest === 'comprobantes') irAComprobantes();
-    else if (dest === 'vision') irAVision();
-    else if (dest === 'presentar') irAPresentar();
+    var limpiar = typeof globalThis.EkuMenuInicio === 'function' ? globalThis.EkuMenuInicio() : Promise.resolve();
+    Promise.resolve(limpiar).catch(function () { /* sigue igual */ }).then(function () {
+      if (dest === 'comprobantes') irAComprobantes();
+      else if (dest === 'vision') irAVision();
+      else if (dest === 'presentar') irAPresentar();
+    });
   }
 
   function irAComprobantes() {
