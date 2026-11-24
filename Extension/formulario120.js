@@ -117,7 +117,10 @@ async function seleccionarObligacionIva(anio, mes) {
     for (let i = 0; i < 40; i++) {
       const sel = buscar(modelo);
       const opt = sel && [...sel.options].find((o) => o.value === String(valor));
-      if (opt) {
+      // AngularJS marca el select (ng-pristine / ng-dirty) recién cuando lo
+      // tomó: elegir antes hace que el cambio se pierda. Tras ~3 s se sigue igual.
+      const tomado = sel && (/\bng-(pristine|dirty)\b/.test(sel.className) || i >= 12);
+      if (opt && tomado) {
         if (sel.value !== opt.value) {
           sel.value = opt.value;
           sel.dispatchEvent(new Event('change', { bubbles: true }));

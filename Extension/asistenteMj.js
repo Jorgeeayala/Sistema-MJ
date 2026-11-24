@@ -283,24 +283,56 @@
   }
 
   // --- Navegación --------------------------------------------------------------
+  // Pide al gestor de ventanas (ventanasBg.js) ir a la ventana madre (el menú
+  // principal que ya está abierto) en vez de convertir esta ventana en otra
+  // madre. destino: lo que la madre tiene que abrir; cerrarme: cerrar esta.
+  // Resuelve true si había madre, false si no (entonces se navega acá).
+  function irALaMadre(destino, cerrarme) {
+    return new Promise(function (resolve) {
+      try {
+        chrome.runtime.sendMessage({ action: 'MARANGATU_IR_MADRE', destino: destino || '', cerrarme: !!cerrarme }, function (r) {
+          void chrome.runtime.lastError;
+          resolve(!!(r && r.ok));
+        });
+      } catch { resolve(false); }
+    });
+  }
+
   function irA(dest) {
     if (dest === 'inicio') {
       clearNav();
       if (PAGE.id === 'main') { navDone('Ya estás en el menú principal'); return; }
       navStatus('Volviendo al menú principal…');
-      location.href = INICIO_URL;
+      irALaMadre('', true).then(function (hayMadre) { if (!hayMadre) location.href = INICIO_URL; });
       return;
     }
     if (dest === 'comprobantes' && (PAGE.id === 'gestion' || PAGE.id === 'comprobantes')) { irAComprobantes(); return; }
     if (PAGE.id !== 'main') {
-      // Primero al menú principal; al cargar, sigue solo.
-      saveNav(dest, 'ir-inicio');
       navStatus('Volviendo al menú principal para seguir…');
-      location.href = INICIO_URL;
+      // La madre abre el destino; Marangatu lo muestra en su ventana hija.
+      irALaMadre(dest, false).then(function (hayMadre) {
+        if (hayMadre) { navDone('Seguimos en el menú principal'); return; }
+        // Sin madre abierta: esta ventana va al menú y, al cargar, sigue sola.
+        saveNav(dest, 'ir-inicio');
+        location.href = INICIO_URL;
+      });
       return;
     }
     desdeInicio(dest);
   }
+
+  // La madre recibe el destino pedido desde una hija.
+  try {
+    chrome.runtime.onMessage.addListener(function (msg, sender) {
+      if (!msg || sender.id !== chrome.runtime.id || msg.action !== 'MJAS_SEGUIR_DESDE_MENU') return false;
+      PAGE = detectPage();
+      if (PAGE.id !== 'main' || !msg.destino || msg.destino === 'inicio') return false;
+      if (!document.getElementById('mjas-widget')) return false;
+      openWidget();
+      desdeInicio(msg.destino);
+      return false;
+    });
+  } catch { /* extensión recargada */ }
 
   function desdeInicio(dest) {
     if (dest === 'comprobantes') irAComprobantes();
@@ -641,7 +673,11 @@
   function retomar() {
     var nav = loadNav();
     if (!nav.active) return;
-    var vigente = Date.now() - (nav.ts || 0) < 60000 && nav.tabId === TAB_ID && nav.url !== window.location.href;
+    // Si Marangatu reutiliza su ventana hija ya abierta, esa ventana no copia
+    // el sessionStorage de la madre (otro TAB_ID): en Gestión / Obtener
+    // comprobantes se acepta igual el destino recién pedido.
+    var mismaCadena = nav.tabId === TAB_ID || PAGE.id === 'gestion' || PAGE.id === 'comprobantes';
+    var vigente = Date.now() - (nav.ts || 0) < 60000 && mismaCadena && nav.url !== window.location.href;
     if (!vigente) { clearNav(); return; }
     var seguir = function (fn) { setTimeout(function () { PAGE = detectPage(); openWidget(); fn(); }, 800); };
 

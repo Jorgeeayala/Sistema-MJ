@@ -25,6 +25,8 @@
   const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
   let pendiente = null;
   let seleccionHecha = false;
+  let intentosSeleccion = 0;
+  let reintento = null;
   let formularioHecho = false;
   let trabajando = false;
   let observador = null;
@@ -43,7 +45,16 @@
     try {
       if (!seleccionHecha && hayObligacion()) {
         seleccionHecha = true;
-        try { await seleccionarObligacionIva(pendiente.ref.anio, pendiente.ref.mes); } catch { /* la persona elige a mano */ }
+        intentosSeleccion += 1;
+        let r = null;
+        try { r = await seleccionarObligacionIva(pendiente.ref.anio, pendiente.ref.mes); } catch { r = null; }
+        // La primera vez (sesión recién iniciada) las opciones pueden tardar
+        // más en cargar: si no se pudo, se vuelve a intentar unas veces.
+        if (!(r && r.ok) && intentosSeleccion < 5) {
+          seleccionHecha = false;
+          clearTimeout(reintento);
+          reintento = setTimeout(() => { revisar(); }, 2000);
+        }
       }
       if (!formularioHecho && hayFormulario()) {
         formularioHecho = true;

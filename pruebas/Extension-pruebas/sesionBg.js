@@ -144,14 +144,22 @@ async function esperarPaginaLogin(tabId, ms = 15000) {
 
 // --- Pestaña de trabajo -----------------------------------------------------------
 
+// Se trabaja SIEMPRE sobre la ventana madre (el menú principal): si se usara
+// una hija, al mandarla al inicio pasaría a ser una segunda madre
+// (ventanasBg.js). Sin madre: la guardada, una que no sea hija, o cualquiera.
 async function pestanaDeTrabajo() {
   const d = await chrome.storage.session.get(PESTANA_KEY);
   let tab = null;
   if (d[PESTANA_KEY]) { try { tab = await chrome.tabs.get(d[PESTANA_KEY]); } catch { tab = null; } }
   if (tab && !esUrlMarangatu(tab.url)) tab = null; // la pestaña ya navegó a otro sitio
+  const madre = await ventMadre();
+  if (madre && (!tab || tab.id === madre.id || tab.openerTabId)) return madre;
   if (!tab) {
     const todas = await chrome.tabs.query({ url: MARANGATU_MATCH });
-    tab = todas.find((t) => t.active) || todas[0] || null;
+    const ids = new Set(todas.map((t) => t.id));
+    tab = todas.find((t) => !(t.openerTabId && ids.has(t.openerTabId)) && t.active)
+      || todas.find((t) => !(t.openerTabId && ids.has(t.openerTabId)))
+      || todas.find((t) => t.active) || todas[0] || null;
   }
   return tab;
 }

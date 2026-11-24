@@ -18,7 +18,7 @@
 // descargaBg.js, que comparte el ámbito global de este archivo. La pestaña de
 // trabajo, el cierre de sesión y el estado compartido con la app viven en
 // sesionBg.js.
-importScripts('formulario120.js', 'sesionBg.js', 'descargaBg.js', 'whatsappBg.js', 'cdcLotesBg.js', 'descargaDirectaBg.js', 'buscadorBg.js');
+importScripts('formulario120.js', 'sesionBg.js', 'descargaBg.js', 'whatsappBg.js', 'cdcLotesBg.js', 'descargaDirectaBg.js', 'buscadorBg.js', 'ventanasBg.js');
 
 const LOGIN_URL = 'https://marangatu.set.gov.py/eset/login';
 const MARANGATU_HOST = 'marangatu.set.gov.py';
@@ -185,15 +185,22 @@ function irAPresentarCuandoEntre(tabId) {
       try { tab = await chrome.tabs.get(tabId); } catch { return; } // pestaña cerrada
       const url = String(tab.url || '');
       if (url.includes('recibirDDJJContribuyente.do')) return; // ya entró
+      // Mientras navega (p. ej. volviendo al inicio) todavía se ve la página
+      // anterior: se espera a que termine para no tocar un enlace viejo.
+      if (tab.status === 'loading' || (tab.pendingUrl && tab.pendingUrl !== tab.url)) { await dormir(400); continue; }
       if (esUrlMarangatu(url) && !enRutaLogin(url)) {
         let res = null;
         try { res = await chrome.scripting.executeScript({ target: { tabId }, func: buscarPresentarDeclaracion, injectImmediately: true }); } catch { res = null; }
         const enlace = res && res[0] && res[0].result;
         if (enlace) {
           if (enlace.nueva) await permitirVentanasMarangatu();
-          const hija = enlace.nueva ? esperarPestanaHija(tabId, 4000) : null;
+          const hija = enlace.nueva ? esperarPestanaHija(tabId, 10000) : null;
           try { await chrome.scripting.executeScript({ target: { tabId }, func: clicPresentarDeclaracion, injectImmediately: true }); } catch { /* respaldo abajo */ }
           if (hija && !(await hija)) {
+            // Marangatu pudo reutilizar su ventana ya abierta (no se crea una
+            // nueva): si alguna ya muestra Presentar Declaración, se usa esa.
+            const abiertas = (await ventPestanas()).filter((t) => String(t.url || t.pendingUrl || '').includes('recibirDDJJContribuyente.do'));
+            if (abiertas.length) { await ventEnfocar(abiertas[0]); return; }
             // Chrome bloqueó la ventana: se abre la pestaña igual (sin «ventana
             // de origen»; Marangatu sigue funcionando, salvo su botón «Cerrar»).
             chrome.tabs.create({ url: enlace.href, openerTabId: tabId, active: true }).catch(() => {});
@@ -272,8 +279,11 @@ function abrirLogin(user, pass, despues, opciones = {}) {
     const tabId = r.tabId;
     if (r.aviso) await publicarAviso(r.aviso);
     if (r.mismoCliente) {
-      // Misma sesión del cliente: se vuelve al inicio para arrancar de ahí.
-      try { await chrome.tabs.update(tabId, { url: INICIO_URL }); } catch { /* sigue igual */ }
+      // Misma sesión del cliente: se vuelve al inicio para arrancar de ahí
+      // (si ya está en el menú, no se recarga: el clic siguiente sale de ahí).
+      let yaEnMenu = false;
+      try { yaEnMenu = ventEsMenu((await chrome.tabs.get(tabId)).url || ''); } catch { yaEnMenu = false; }
+      if (!yaEnMenu) { try { await chrome.tabs.update(tabId, { url: INICIO_URL }); } catch { /* sigue igual */ } }
       await publicarAviso('Se reutiliza la sesión abierta de este cliente en Marangatu.');
     }
     if (despues) await despues(tabId, r);

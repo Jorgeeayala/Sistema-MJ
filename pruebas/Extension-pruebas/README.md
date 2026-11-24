@@ -26,6 +26,11 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.26
+
+- Gestor de ventanas de Marangatu (ventanasBg.js + ventanasContent.js): una sola ventana madre (menú principal). Si en una ventana hija se vuelve al menú (enlace de Marangatu o asistente), se enfoca la madre y la hija se cierra; cuando la madre abre otro módulo, las ventanas «nietas» del módulo anterior se cierran solas. El asistente, el login y el cierre de sesión usan la madre existente. No toca nada durante una descarga de formularios.
+- Copiar a Marangatu (Formulario 120): espera a que la ventana termine de cargar antes de buscar «Presentar Declaración», no duplica la ventana si Marangatu tarda en abrirla y reintenta la selección 211 · Mensual · año · mes si las opciones todavía no cargaron.
+
 ## Novedades 2.25
 
 - Marcar para imputar: al terminar la revisión en XML / KuDE, «Marcar en Marangatu» manda la lista a la extensión, que enfoca Marangatu y en Imputar Comprobantes recorre todas las páginas tildando las facturas que quedaron y destildando las descartadas (recolectorCdcImputar.js). Si la página todavía no está abierta, se tildan solas al entrar y buscar el período. El botón de imputar lo aprieta la persona.
