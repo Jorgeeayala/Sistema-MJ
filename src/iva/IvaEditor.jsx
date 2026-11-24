@@ -138,11 +138,13 @@ export default function IvaEditor({
   const persist = useCallback((d) => {
     dirty.current = false;
     const data = { ...cleanDraft(d), clienteId: cliente.ruc, periodo, actualizado: Date.now() };
-    onDocSaved(cliente.ruc, periodo, data);
     // En serie: dos guardados seguidos nunca llegan desordenados a la hoja.
     saveChain.current = saveChain.current
       .then(() => api.iva.saveDoc(periodo, cliente.ruc, data, resumenHoja(ctx, d)))
       .catch((error) => toast(error.message || 'No se pudo guardar. Revisá la conexión y volvé a intentar.'));
+    // El tablero recibe la promesa: no recarga del servidor hasta que el
+    // guardado termine (si no, la respuesta vieja pisaba el cambio).
+    onDocSaved(cliente.ruc, periodo, data, saveChain.current);
   }, [cliente.ruc, periodo, ctx, onDocSaved, toast]);
 
   const flush = useCallback(() => {
@@ -427,6 +429,9 @@ export default function IvaEditor({
               <select id="iva-est" value={draft.estado || 'pend'} onChange={(e) => setField('estado', e.target.value)}>
                 {Object.entries(ESTADOS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select>
+              {cliente.presentadoPlanilla && (draft.estado || 'pend') !== 'pres' && (
+                <div className="hint">Figura como <b>Presentado</b> en la ficha del cliente: en la lista ya cuenta como presentado.</div>
+              )}
             </div>
             <div className="f">
               <label htmlFor="iva-vm">Vencimiento</label>
@@ -436,7 +441,7 @@ export default function IvaEditor({
                   ? <>Ajustada a mano. <button type="button" className="iva-linkbtn" onClick={() => setField('vencManual', null)}>Volver a la fecha automática</button></>
                   : t === null ? 'RUC inválido: cargá la fecha a mano.' : `Automática: VENC. ${t}, día ${7 + 2 * t}${v && v.inhabil ? ' (cae en día inhábil)' : ''}`}
               </div>
-              {v && (draft.estado || 'pend') !== 'pres' && diasRetraso(v.fecha) > 0 && (
+              {v && (draft.estado || 'pend') !== 'pres' && !cliente.presentadoPlanilla && diasRetraso(v.fecha) > 0 && (
                 <div className="iva-retraso" role="status">
                   {diasRetraso(v.fecha)} {diasRetraso(v.fecha) === 1 ? 'día' : 'días'} de retraso (todavía no se presentó)
                 </div>

@@ -59,6 +59,7 @@ original.
 | CAMBIO-25 | RUC sólo por la API de TuRuc: al cambiar el RUC se reemplaza el nombre, RUC con DV del padrón, estado de la consulta visible; sin cálculo propio del DV ni autocompletado local | En prueba | No |
 | CAMBIO-26 | Nombre → RUC: al escribir el nombre se buscan contribuyentes en TuRuc (aunque ya haya RUC); al elegir uno se actualizan nombre y RUC con DV; aviso si el nombre no corresponde al RUC | En prueba | No |
 | CAMBIO-27 | Facturas y recibos en dólares: el tipo de cambio se completa solo con la cotización de la DNIT del día anterior (compras: vendedor; ventas: comprador); editable, con botón «Usar». Apps Script nuevo `AppsScript-Cotizaciones.gs` | En prueba | No |
+| CAMBIO-28 | Vencimientos IVA: al marcar «Presentado» y volver a la lista, ya no queda «Al cliente» con días de retraso (la recarga pisaba el guardado); también cuenta el «Presentado» de la ficha del cliente; PDF con el estado «Al grupo» | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -678,4 +679,18 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha:**
   - Parser con páginas simuladas idénticas a las de la DNIT: día anterior; cambio de mes (01/11 → 31/10); día no publicado → último publicado; fecha inválida.
   - Formulario (Playwright, backend simulado): compra → vendedor; pasar a venta → comprador; valor a mano + cambio de fecha → no se pisa y aparece «Usar»; guardar y volver a abrir → se conserva, 0 consultas.
+
+### CAMBIO-28 · «Presentado» que no se reflejaba en Vencimientos IVA
+
+- **Síntoma:** se cambiaba el Estado a «Presentado» en el IVA de un cliente y, al volver a la lista, seguía «Al cliente» con días de retraso. Se corregía solo al tocar Actualizar o con la recarga automática de cada minuto.
+- **Causa:** al volver, la lista pedía los datos al servidor **al mismo tiempo** que se guardaba el cambio. En Apps Script el guardado tarda 1–3 s, así que la respuesta traía el estado anterior y pisaba el nuevo.
+- **Arreglo** (`IvaModule.jsx`, `IvaEditor.jsx`):
+  - Al volver, la lista espera a que termine el guardado y recién entonces recarga.
+  - Mientras haya un guardado en curso, o si lo de la pantalla es más nuevo (`actualizado`), una respuesta del servidor no lo reemplaza. Esto también vale para la recarga automática.
+- **Además:**
+  - Si la planilla tiene la columna «Presentado» y en la ficha del cliente figura SÍ, en la lista cuenta como Presentado y no muestra retraso, igual que en el aviso diario. En el editor aparece una nota.
+  - El PDF de la lista no tenía texto para el estado «Al grupo»; ahora lo tiene.
+- **Prueba hecha** (Playwright, backend simulado, guardado con 2,5 s de demora como Apps Script):
+  - Antes del arreglo: Presentado → volver → «Al cliente | 17 días de retraso».
+  - Después: «Presentado | sin retraso» enseguida, a los 4 s y tras Actualizar. En el servidor quedaron los guardados `env` y `pres` en orden.
 

@@ -577,7 +577,7 @@ export async function exportPeriodoPDF({ config, periodo, rows, dayFilter }) {
   };
   head();
   let totPagar = 0, totFavor = 0;
-  const est = { none: 'Sin cargar', pend: 'Pendiente', env: 'Enviado', pres: 'Presentado' };
+  const est = { none: 'Sin cargar', pend: 'Pendiente', grupo: 'Al grupo', env: 'Enviado', pres: 'Presentado' };
   rows.forEach((r) => {
     if (y > 280) { doc.addPage(); y = M; head(); }
     doc.setFillColor(...rgb(r.t === null ? '#999999' : colorFor(config, r.t))); doc.rect(M, y + 1, 3.5, 5, 'F');
