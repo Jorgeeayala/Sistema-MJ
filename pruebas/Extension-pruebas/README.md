@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.27
+
+- Un solo notificador en Marangatu: el resultado de «Copiar a Marangatu» (cliente, período, casillas cargadas, totales de control y diferencias) se muestra en la sección «Formulario 120» del panel de Ekuatia. Se quitó el recuadro amarillo aparte, que se superponía con el panel, y el aviso repetido.
+
 ## Novedades 2.26
 
 - Gestor de ventanas de Marangatu (ventanasBg.js + ventanasContent.js): una sola ventana madre (menú principal). Si en una ventana hija se vuelve al menú (enlace de Marangatu o asistente), se enfoca la madre y la hija se cierra; cuando la madre abre otro módulo, las ventanas «nietas» del módulo anterior se cierran solas. El asistente, el login y el cierre de sesión usan la madre existente. No toca nada durante una descarga de formularios.

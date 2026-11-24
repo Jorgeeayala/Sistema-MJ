@@ -164,6 +164,49 @@
   let abierto = null; // null = automático
   try { oculto = sessionStorage.getItem('ekuPanelOculto') === '1'; } catch { /* sin storage */ }
 
+  // Formulario 120 de «Copiar a Marangatu» (lo manda formulario120.js):
+  // { nombre, ruc, anio, mesTexto, periodoTexto, presentaTexto, resultado }.
+  let iva = globalThis.__ekuIvaInfo || null;
+  globalThis.EkuPanel = {
+    mostrarIva(info) {
+      iva = info || null;
+      // Lo pidió la persona desde la app: el panel se muestra aunque lo
+      // hubiera ocultado antes.
+      if (oculto) { oculto = false; try { sessionStorage.removeItem('ekuPanelOculto'); } catch { /* sin storage */ } }
+      abierto = null;
+      dibujar();
+    },
+  };
+
+  const fmtGs = (n) => (n < 0 ? '-' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+  function seccionIva(contexto) {
+    const sec = h('div', { className: 'iva' });
+    const linea = (texto, clase) => sec.append(h('div', { className: clase || '' }, texto));
+    sec.append(h('div', { className: 't' }, 'Formulario 120',
+      h('button', { textContent: 'Quitar', title: 'Quitar esta sección del panel', onclick: () => { iva = null; globalThis.__ekuIvaInfo = null; dibujar(); } })));
+    // El cliente ya figura en «App»: se repite sólo si es otro.
+    if (!(contexto && rucCoincide(contexto.ruc, iva.ruc))) linea(`${iva.nombre} · RUC ${iva.ruc}`);
+    linea(`IVA de ${iva.periodoTexto} (se presenta en ${iva.presentaTexto})`, 'fuerte');
+    const r = iva.resultado;
+    if (!r) {
+      linea(`Se elige 211 - IVA General · Mensual · ${iva.anio} · ${iva.mesTexto}. Después tocá «Abrir declaración».`);
+      return sec;
+    }
+    const n = r.completadas.length;
+    linea(n ? `${n === 1 ? 'Casilla cargada' : `${n} casillas cargadas`}: ${r.completadas.join(', ')}` : 'No se cargó ninguna casilla.');
+    if (r.yaTenian.length) linea(`Ya tenían importe (no se tocaron): ${r.yaTenian.join(', ')}`);
+    if (r.faltantes.length) linea(`No encontradas (cargalas a mano): ${r.faltantes.join(', ')}`, 'mal');
+    if (r.diferencias.length) {
+      linea('Diferencias con la app:', 'fuerte mal');
+      r.diferencias.forEach((d) => linea(`Casilla ${d.cas}: app ${fmtGs(d.esperado)} · Marangatu ${fmtGs(d.formulario)}`, 'mal'));
+    } else if (n || r.yaTenian.length) {
+      linea('Totales de control: coinciden con la app.');
+    }
+    linea('Revisá los campos en amarillo y presentá vos la declaración.', 'fuerte');
+    return sec;
+  }
+
   function conectar() {
     let puerto;
     try { puerto = chrome.runtime.connect({ name: 'eku-panel' }); } catch { return; }
@@ -202,6 +245,10 @@
     .botones button { border: 1px solid #d1d5db; background: #f9fafb; color: #111827; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
     .botones button.fuerte { background: #b91c1c; border-color: #b91c1c; color: #fff; }
     .botones button:disabled { opacity: .5; cursor: default; }
+    .iva { display: grid; gap: 3px; padding: 8px 10px; border-radius: 8px; background: #fffbeb; border: 1px solid #f0c36d; color: #422006; }
+    .iva .t { display: flex; justify-content: space-between; align-items: center; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #92400e; font-weight: 700; }
+    .iva .t button { border: 0; background: none; color: #92400e; font-size: 12px; cursor: pointer; text-transform: none; letter-spacing: 0; text-decoration: underline; }
+    .iva .fuerte { font-weight: 700; } .iva .mal { color: #b91c1c; }
   `;
   raiz.appendChild(estilo);
   const caja = document.createElement('div');
@@ -232,11 +279,14 @@
     const rucsSesion = sesion.rucs || [];
     const desajuste = !!(contexto && contexto.ruc && sesion.logueado && rucsSesion.length && !rucsSesion.some((r) => rucCoincide(contexto.ruc, r)));
     const termino = !e.activo && ['terminado', 'error', 'cancelado'].includes(e.fase) && e.ts && e.ts !== desistido && Date.now() - e.ts < 10 * 60 * 1000;
-    const hayAlgo = e.activo || !!e.aviso || desajuste || termino;
+    // El resultado del 120 ya está en su sección: no se repite como aviso.
+    const aviso = e.aviso && !(iva && /^Formulario 120 de/i.test(e.aviso)) ? e.aviso : '';
+    const hayAlgo = e.activo || !!aviso || desajuste || termino || !!iva;
     const expandido = abierto === null ? hayAlgo : abierto;
 
-    const clase = e.fase === 'error' || desajuste ? 'error' : (e.aviso ? 'alerta' : (e.fase === 'terminado' ? 'ok' : ''));
-    const rotulo = e.activo ? `Ekuatia · ${e.hechos || 0}/${e.total || '…'}` : (sesion.logueado ? 'Ekuatia · sesión abierta' : 'Ekuatia');
+    const clase = e.fase === 'error' || desajuste ? 'error' : (aviso || iva ? 'alerta' : (e.fase === 'terminado' ? 'ok' : ''));
+    const rotulo = e.activo ? `Ekuatia · ${e.hechos || 0}/${e.total || '…'}`
+      : (iva ? `Ekuatia · Formulario 120${iva.resultado ? ' cargado' : ''}` : (sesion.logueado ? 'Ekuatia · sesión abierta' : 'Ekuatia'));
 
     if (!expandido) {
       caja.append(h('button', { className: `chip ${clase}`, title: 'Abrir el panel de Ekuatia', onclick: () => { abierto = true; dibujar(); } },
@@ -253,6 +303,7 @@
     if (sesion.pagina) cuerpo.append(h('div', { className: 'fila' }, h('b', null, 'Pantalla'), sesion.pagina.nombre));
 
     if (desajuste) cuerpo.append(h('div', { className: 'msg error' }, `La sesión abierta no parece ser la del cliente de la app (${contexto.ruc}). Cerrala antes de seguir.`));
+    if (iva) cuerpo.append(seccionIva(contexto));
 
     if (e.activo) {
       cuerpo.append(h('div', { className: 'fila' }, h('b', null, `Tarea: ${e.nombre || e.ruc || ''}`), e.mensaje || 'En curso…'));
@@ -261,7 +312,7 @@
       cuerpo.append(h('div', { className: `msg ${e.fase === 'error' ? 'error' : (e.fase === 'terminado' ? 'ok' : '')}` }, e.mensaje || e.error || ''));
       if (e.fase === 'terminado') cuerpo.append(h('div', { className: 'fila' }, '¿Querés cerrar la sesión de este cliente?'));
     }
-    if (e.aviso) cuerpo.append(h('div', { className: 'msg alerta' }, e.aviso));
+    if (aviso) cuerpo.append(h('div', { className: 'msg alerta' }, aviso));
 
     const botones = h('div', { className: 'botones' });
     const accion = (texto, fn, fuerte, enCurso) => botones.append(h('button', { textContent: enCurso && cerrando() ? enCurso : texto, disabled: !!(enCurso && cerrando()), className: fuerte ? 'fuerte' : '', onclick: async (ev) => {

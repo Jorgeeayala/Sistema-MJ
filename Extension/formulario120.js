@@ -141,48 +141,14 @@ async function seleccionarObligacionIva(anio, mes) {
   return { ok: true, pasos };
 }
 
-// Recuadro fijo en Marangatu con el cliente y el período a declarar, para
-// tener la referencia a la vista. Se puede cerrar; no tapa el formulario.
-// eslint-disable-next-line no-unused-vars -- lo usa background.js
+// Cliente, período y resultado del Formulario 120: se muestran en la sección
+// «Formulario 120» del panel de Ekuatia (panelContent.js), que corre en el
+// mismo mundo aislado de la ventana principal. Si el panel todavía no cargó,
+// lo toma de __ekuIvaInfo al arrancar. (Antes era un recuadro amarillo
+// aparte que se superponía con el panel.)
+// eslint-disable-next-line no-unused-vars -- lo usa ivaContent.js
 function mostrarReferenciaIva(info) {
-  let box = document.getElementById('ekuatia-referencia');
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'ekuatia-referencia';
-    box.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;max-width:320px;' +
-      'background:#fffbe6;color:#14213a;border:2px solid #e0a800;border-radius:10px;padding:10px 12px;' +
-      'font:13px/1.4 system-ui,Segoe UI,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.2)';
-    document.body.appendChild(box);
-  }
-  box.textContent = '';
-  const linea = (texto, negrita) => {
-    const d = document.createElement('div');
-    d.textContent = texto;
-    if (negrita) d.style.fontWeight = '700';
-    box.appendChild(d);
-  };
-  linea('Ekuatia · Control Clientes', true);
-  linea(info.nombre + ' · RUC ' + info.ruc);
-  linea('IVA de ' + info.periodoTexto + ' (se presenta en ' + info.presentaTexto + ')', true);
-  const r = info.resultado;
-  if (!r) {
-    linea('Elegí: 211 - IVA General · Mensual · ' + info.anio + ' · ' + info.mesTexto);
-  } else {
-    const fmt = (n) => (n < 0 ? '-' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    linea('Casillas cargadas: ' + (r.completadas.length ? r.completadas.join(', ') : 'ninguna'));
-    if (r.yaTenian.length) linea('Ya tenían importe (no se tocaron): ' + r.yaTenian.join(', '));
-    if (r.faltantes.length) linea('No encontradas (cargalas a mano): ' + r.faltantes.join(', '));
-    if (r.diferencias.length) {
-      linea('Diferencias con la app:', true);
-      r.diferencias.forEach((d) => linea('Casilla ' + d.cas + ': app ' + fmt(d.esperado) + ' · Marangatu ' + fmt(d.formulario)));
-    } else if (r.completadas.length || r.yaTenian.length) {
-      linea('Totales de control: coinciden con la app.');
-    }
-    linea('Revisá los campos en amarillo y presentá vos la declaración.', true);
-  }
-  const cerrar = document.createElement('button');
-  cerrar.textContent = 'Ocultar';
-  cerrar.style.cssText = 'margin-top:6px;font:inherit;border:1px solid #e0a800;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer';
-  cerrar.onclick = () => box.remove();
-  box.appendChild(cerrar);
+  globalThis.__ekuIvaInfo = info;
+  const panel = globalThis.EkuPanel;
+  if (panel && typeof panel.mostrarIva === 'function') panel.mostrarIva(info);
 }
