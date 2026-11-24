@@ -36,12 +36,13 @@ function render() {
   if (!pendiente) {
     box.innerHTML = 'No hay datos para cargar. Usá <b>Copiar a Marangatu</b> en la ficha IVA del cliente.';
   } else {
-    const min = Math.max(1, Math.round((pendiente.expiresAt - Date.now()) / 60000));
+    const seg = Math.max(1, Math.round((pendiente.expiresAt - Date.now()) / 1000));
+    const vence = seg < 90 ? seg + ' s' : Math.round(seg / 60) + ' min';
     const conImporte = pendiente.casillas.filter((c) => c.valor).length;
     box.innerHTML =
       '<p><b>' + esc(pendiente.nombre || 'Cliente') + '</b> · RUC ' + esc(pendiente.ruc) + '</p>' +
       '<p>IVA de <b>' + esc(perLabel(pendiente.periodo)) + '</b> (se presenta en ' + esc(presentaLabel(pendiente.periodo)) + ') · ' + conImporte + ' casillas con importe</p>' +
-      '<p class="muted">Se borran en ' + min + ' min o al cerrar el navegador.</p>' +
+      '<p class="muted">Se borran en ' + vence + ', al completar el formulario o al cerrar el navegador.</p>' +
       (tabMarangatu ? '' : '<p class="warn">Abrí esta ventana estando en el Formulario 120 de Marangatu.</p>');
   }
   $('completar').disabled = !pendiente || !tabMarangatu;

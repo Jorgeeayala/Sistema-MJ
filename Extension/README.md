@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.28
+
+- Copiar a Marangatu ya no queda «esperando»: el Formulario 120 pendiente vence a los 2 min si no se llega a Presentar Declaración, a los 30 s de elegir 211 · Mensual · año · mes si no se abre la declaración, y se borra apenas se completa. Así no se autocompleta después al entrar a Presentar Declaración por cuenta propia.
+
 ## Novedades 2.27
 
 - Un solo notificador en Marangatu: el resultado de «Copiar a Marangatu» (cliente, período, casillas cargadas, totales de control y diferencias) se muestra en la sección «Formulario 120» del panel de Ekuatia. Se quitó el recuadro amarillo aparte, que se superponía con el panel, y el aviso repetido.

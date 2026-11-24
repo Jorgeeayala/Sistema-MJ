@@ -24,7 +24,13 @@ const LOGIN_URL = 'https://marangatu.set.gov.py/eset/login';
 const MARANGATU_HOST = 'marangatu.set.gov.py';
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const IVA_STORAGE_KEY = 'ivaPendiente';
-const IVA_TTL_MS = 30 * 60 * 1000;
+// El Formulario 120 pendiente vive poco para que no se autocomplete después,
+// cuando la persona entra a Presentar Declaración por su cuenta:
+//  - 2 min para llegar a Presentar Declaración (login incluido);
+//  - elegida la obligación, 30 s para tocar «Abrir declaración»;
+//  - completado el formulario, se borra.
+const IVA_TTL_MS = 2 * 60 * 1000;
+const IVA_TTL_TRAS_ELEGIR_MS = 30 * 1000;
 const MAX_CASILLAS = 120;
 
 // Orígenes exactos de Control Clientes que pueden hablarle a la extensión:
@@ -107,9 +113,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.action === 'IVA_ELEGIDO') {
+    // Se eligió 211 · Mensual · año · mes: queda medio minuto para abrir la
+    // declaración; si no, se cancela (no queda «esperando» para después).
+    chrome.storage.session.get(IVA_STORAGE_KEY, (data) => {
+      const p = data && data[IVA_STORAGE_KEY];
+      if (!p || p.expiresAt < Date.now() || p.elegidoEn) { sendResponse({ ok: !!p }); return; }
+      const nuevo = { ...p, elegidoEn: Date.now(), expiresAt: Math.min(p.expiresAt, Date.now() + IVA_TTL_TRAS_ELEGIR_MS) };
+      chrome.storage.session.set({ [IVA_STORAGE_KEY]: nuevo }, () => sendResponse({ ok: true }));
+    });
+    return true;
+  }
+
   if (msg.action === 'IVA_RESULTADO') {
     const r = msg.resultado || {};
-    // El recuadro de referencia va en la ventana principal de esa pestaña.
+    // El resultado va al panel de la ventana principal de esa pestaña.
     chrome.storage.session.get(IVA_STORAGE_KEY, (data) => {
       const p = data && data[IVA_STORAGE_KEY];
       if (!p) return;
@@ -118,6 +136,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const dif = Array.isArray(r.diferencias) ? r.diferencias.length : 0;
       publicarAviso('Formulario 120 de ' + (p.nombre || 'el cliente') + ': ' + n + (n === 1 ? ' casilla cargada' : ' casillas cargadas') +
         (dif ? ', ' + dif + ' con diferencias' : '') + '. Revisalo y presentalo vos.');
+      // Ya se usó: no vuelve a completarse si se entra de nuevo al formulario.
+      if (r.esFormulario) chrome.storage.session.remove(IVA_STORAGE_KEY);
     });
     sendResponse({ ok: true });
     return false;

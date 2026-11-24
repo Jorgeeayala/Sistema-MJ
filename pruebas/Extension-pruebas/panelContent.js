@@ -171,8 +171,8 @@
     mostrarIva(info) {
       iva = info || null;
       // Lo pidió la persona desde la app: el panel se muestra aunque lo
-      // hubiera ocultado antes.
-      if (oculto) { oculto = false; try { sessionStorage.removeItem('ekuPanelOculto'); } catch { /* sin storage */ } }
+      // hubiera ocultado antes. (null = se canceló: sólo se quita la sección.)
+      if (iva && oculto) { oculto = false; try { sessionStorage.removeItem('ekuPanelOculto'); } catch { /* sin storage */ } }
       abierto = null;
       dibujar();
     },
