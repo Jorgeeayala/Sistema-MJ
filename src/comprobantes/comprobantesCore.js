@@ -179,7 +179,8 @@ export const periodoDe = (fecha) => (/^\d{4}-\d{2}/.test(fecha || '') ? fecha.sl
 // deducir el 30% del IVA crédito de alimentos (súper) y de la compra de
 // vehículos, y el 50% del de alquiler compartido con la vivienda y de luz,
 // agua y teléfono. Sólo en compras (facturas y NC recibidas). La factura se
-// registra completa; lo que se recorta es el IVA que pasa al 120.
+// registra completa; el porcentaje se aplica a la GRAVADA (10% y 5%) que
+// pasa al 120, y de ahí sale el IVA deducible.
 export const DEDUCIBLES = [100, 50, 30];
 export function pctDeducible(c) {
   if (!c || c.op !== 'compra' || esRecibo(c)) return 100;
@@ -191,7 +192,7 @@ export function calcular(c) {
   const f = c.moneda === 'USD' ? Number(c.cambio) || 0 : 1;
   if (esRecibo(c)) {
     const total = Math.round((Number(c.monto) || 0) * f);
-    return { g10: 0, g5: 0, ex: 0, iva10: 0, iva5: 0, base10: 0, base5: 0, iva: 0, total, pct: 100, ivaDeducible: 0 };
+    return { g10: 0, g5: 0, ex: 0, iva10: 0, iva5: 0, base10: 0, base5: 0, iva: 0, total, pct: 100, g10Ded: 0, g5Ded: 0, ivaDeducible: 0 };
   }
   const g10 = Math.round((Number(c.g10) || 0) * f);
   const g5 = Math.round((Number(c.g5) || 0) * f);
@@ -199,8 +200,10 @@ export function calcular(c) {
   const iva10 = Math.round(g10 / 11);
   const iva5 = Math.round(g5 / 21);
   const pct = pctDeducible(c);
-  const ivaDeducible = pct === 100 ? iva10 + iva5 : Math.round(((iva10 + iva5) * pct) / 100);
-  return { g10, g5, ex, iva10, iva5, base10: g10 - iva10, base5: g5 - iva5, iva: iva10 + iva5, total: g10 + g5 + ex, pct, ivaDeducible };
+  const g10Ded = pct === 100 ? g10 : Math.round((g10 * pct) / 100);
+  const g5Ded = pct === 100 ? g5 : Math.round((g5 * pct) / 100);
+  const ivaDeducible = pct === 100 ? iva10 + iva5 : Math.round(g10Ded / 11) + Math.round(g5Ded / 21);
+  return { g10, g5, ex, iva10, iva5, base10: g10 - iva10, base5: g5 - iva5, iva: iva10 + iva5, total: g10 + g5 + ex, pct, g10Ded, g5Ded, ivaDeducible };
 }
 
 // Totales del mes, separando ventas y compras. Las notas de crédito restan.
@@ -269,7 +272,7 @@ export function aListasIva(lista) {
       if (!k[parte]) continue;
       const key = dest[parte];
       if (!LIST_BY[key]) continue;
-      const m = parte === 'ex' || k.pct === 100 ? k[parte] : Math.round((k[parte] * k.pct) / 100);
+      const m = parte === 'g10' ? k.g10Ded : parte === 'g5' ? k.g5Ded : k.ex;
       (out[key] = out[key] || []).push({ m, iva: true, f: c.fecha || '', n: c.numero || '', tb: c.timbrado || '', t: etiqueta.slice(0, 80) });
       alguno = true;
     }

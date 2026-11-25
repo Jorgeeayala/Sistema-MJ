@@ -544,7 +544,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
             )}
           </fieldset>
 
-          {c.op === 'compra' && !recibo && (
+          {c.op === 'compra' && !recibo && c.imputa && c.imputa.iva && (
             <div className="cp-deducible">
               <div className="cp-deducible-fila">
                 <span id="cp-ded-lbl">Crédito fiscal deducible</span>
@@ -553,12 +553,19 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                     <button key={n} type="button" role="radio" aria-checked={k.pct === n} className={k.pct === n ? 'is-on' : ''} onClick={() => elegirDeducible(n)}>{n}%</button>
                   ))}
                 </div>
-                {k.pct < 100 && <strong className="cp-ded-calc">IVA Gs. {gs(k.iva)} → deducible Gs. {gs(k.ivaDeducible)}</strong>}
+                {k.pct < 100 && (
+                  <strong className="cp-ded-calc">
+                    {k.g10 > 0 && <>Gravado 10% Gs. {gs(k.g10)} → <u>{gs(k.g10Ded)}</u></>}
+                    {k.g10 > 0 && k.g5 > 0 && ' · '}
+                    {k.g5 > 0 && <>Gravado 5% Gs. {gs(k.g5)} → <u>{gs(k.g5Ded)}</u></>}
+                    {(k.g10 > 0 || k.g5 > 0) && <> · IVA deducible Gs. {gs(k.ivaDeducible)}</>}
+                  </strong>
+                )}
               </div>
               <small className="cp-ded-ayuda">
                 Sólo para quien presta <b>únicamente</b> servicios personales y tiene sólo IVA (<b>sin IRE ni IRP</b>). <b>30%</b>: alimentos del súper o compra de vehículo.
                 {' '}<b>50%</b>: alquiler compartido con la vivienda, luz, agua o teléfono. Un local usado sólo para trabajar va al 100%.
-                Cuenta sólo para el IVA: se imputa sólo a IVA, la factura se registra completa y el porcentaje recorta el IVA que pasa al 120.
+                Cuenta sólo para el IVA: se imputa sólo a IVA y la factura se registra completa; el porcentaje se aplica a la <b>gravada</b> del 10% y del 5% que pasa al cuadro del IVA.
               </small>
             </div>
           )}

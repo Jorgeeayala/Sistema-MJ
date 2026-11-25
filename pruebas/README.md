@@ -63,6 +63,7 @@ original.
 | CAMBIO-29 | Comprobantes → botón «Marangatu»: archivo .zip para importar el registro de comprobantes (RG 90) del mes, con revisión previa; NC con timbrado de la factura asociada; al importar de Marangatu las NC quedan del lado correcto | En prueba | No |
 | CAMBIO-30 | Comprobantes: «Total de la factura» y reparto entre gravado 10%, 5% y exento (todo a una tasa, con el IVA del ticket para súper/farmacia, o a mano con el resto al 10%); no guarda si no cuadra | En prueba | No |
 | CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022), sólo clientes con IVA sin IRE ni IRP; al 120 pasa sólo la parte deducible; al elegirlo se imputa sólo a IVA; se recuerda por proveedor | En prueba | No |
+| CAMBIO-32 | Carga a mano en Comprobantes → el cuadro del IVA del cliente y mes se crea o actualiza solo (aviso si está presentado o tocado a mano); el 30%/50% se aplica a la gravada del 10% y 5%; sólo cuenta lo imputado a IVA | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -759,4 +760,24 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Cálculo (Node): súper con IVA 750 al 30% → 225. Alquiler de casa al 5% (IVA 100.000) al 50% → 50.000. Una venta nunca toma porcentaje. Un valor inválido vuelve a 100. El saldo de IVA del mes da bien. Al 120 pasan 1.980 al 10% (IVA 180) y 945 al 5% (IVA 45) = 225.
   - Pantalla (Playwright): en ventas no aparece; en una compra nueva viene 100%; se elige 30% → cálculo, guardar → etiqueta en la tabla; otra compra del mismo proveedor viene al 30%; otro proveedor viene al 100%; elegido a mano (50%) no se pisa al volver al proveedor anterior.
 - **Ajuste (pedido del estudio):** la aclaración dice «sólo IVA (sin IRE ni IRP)» y «cuenta sólo para el IVA». Al elegir 30% o 50%, el comprobante queda imputado **sólo a IVA** (se destildan IRE e IRP; se pueden volver a marcar a mano). Probado: compra con IVA + IRP-RSP → al elegir 30% queda sólo IVA.
+
+### CAMBIO-32 · El IVA del cliente se arma solo al cargar comprobantes a mano
+
+- **Pedido:** cargar todo desde Comprobantes y que quede registrado en el cuadro del IVA del cliente de ese mes, sólo con lo imputado a IVA. Lo imputado sólo a IRP no lo afecta; para eso habrá otra sección.
+- **Al guardar o borrar a mano** un comprobante imputado a IVA (o que lo estaba antes del cambio), `sincronizarTrasCambio` en `sincronizarIva.js`:
+  - **Sin IVA ese mes** → lo crea con los comprobantes del registro (aviso «IVA de … creado con los comprobantes»).
+  - **IVA igual al registro antes del cambio**, sin resultado manual y sin presentar → lo actualiza solo (aviso «IVA de … actualizado»).
+  - **Presentado, con resultado manual o con montos tocados a mano** en el cuadro → aparece el aviso de siempre: «Ahora» y «Con el registro», para aceptar o rechazar. No se pisa en silencio.
+  - Si el comprobante cambia de mes, se revisan los dos meses.
+  - Si falla, avisa que se puede usar «Traer al formulario».
+- Sólo cuentan los comprobantes **imputados a IVA**. Si se imputa sólo a IRP o IRE, el IVA no se toca y no aparece el bloque de crédito deducible.
+- **30% / 50% sobre la gravada:**
+  - El porcentaje se aplica a la gravada del 10% y del 5%. El formulario muestra «Gravado 10% Gs. 6.600 → 1.980 · Gravado 5% Gs. 3.150 → 945 · IVA deducible Gs. 225».
+  - Al cuadro del IVA pasa esa gravada recortada.
+  - El Excel suma «Gravado 10% deducible» y «Gravado 5% deducible».
+- **Prueba hecha** (Playwright, backend simulado):
+  1. Primera compra imputada a IVA → IVA de octubre creado.
+  2. Súper al 30% → actualizado; al cuadro pasan 1.980 (10%), 945 (5%) y 250 (exento).
+  3. Compra sólo IRP → no se toca el IVA y no aparece el bloque deducible.
+  4. Con el IVA marcado Presentado → aviso con crédito 1.134 → 2.043; al aceptar se actualiza y sigue Presentado.
 
