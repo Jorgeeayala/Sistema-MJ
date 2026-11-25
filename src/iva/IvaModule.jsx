@@ -55,7 +55,7 @@ function liqKey(ruc, periodo) {
 // initialRuc: cliente a abrir directamente (acceso desde su detalle). El
 // módulo se monta de nuevo cada vez que se entra a la pestaña.
 export default function IvaModule({ withDesktopSidebar = false, initialRuc = null }) {
-  const { year, month, headers, nameKey, rucKey, encargadoCol, userRole } = useClientsMeta();
+  const { year, month, headers, nameKey, rucKey, encargadoCol, userRole, isRowPresentado } = useClientsMeta();
   const { assignedRows, loading: rowsLoading } = useClientsData();
   const canEditConfig = userRole === 'ADMINISTRADOR' || userRole === 'SUPERUSUARIO';
 
@@ -111,6 +111,11 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
         wa: extra.wa || (waKey ? String(row[waKey] || '').trim() : ''),
         notas: extra.notas || '',
         encargado: String((encargadoCol && row[encargadoCol]) || row._assignedUser || ''),
+        // «Presentado» marcado en la ficha del cliente (columna de la
+        // planilla). Cuenta igual que el estado Presentado del IVA, como en
+        // el aviso diario: antes la lista lo ignoraba y seguía mostrando
+        // «Al cliente» y días de retraso.
+        presentadoPlanilla: Boolean(isRowPresentado && isRowPresentado(row)),
         // Login de Marangatu (RUC tal cual la planilla + Clave MH), igual
         // que el botón de la lista de clientes. Sólo en memoria.
         marangatu: rucKey && claveKey && String(row[claveKey] ?? '').trim()
@@ -118,7 +123,7 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
           : null,
       };
     });
-  }, [assignedRows, headers, nameKey, rucKey, encargadoCol, extras]);
+  }, [assignedRows, headers, nameKey, rucKey, encargadoCol, extras, isRowPresentado]);
 
   // Para abrir el editor por RUC: la primera fila con ese RUC.
   const clientes = useMemo(() => {
@@ -129,14 +134,33 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
 
   // Trae el período y el anterior (para los saldos). El estado se aplica
   // recién cuando responde el servidor.
+  // Guardados en curso (clave → promesa). Mientras haya uno, lo que traiga
+  // el servidor para esa liquidación puede ser anterior al cambio: se
+  // conserva lo de la pantalla. Antes, al marcar «Presentado» y volver, la
+  // recarga (que salía junto con el guardado) devolvía el estado viejo.
+  const guardandoRef = useRef(new Map());
+  const esperarGuardados = useCallback(
+    () => Promise.allSettled([...guardandoRef.current.values()]),
+    []
+  );
+
   const load = useCallback((per) => {
     const periodos = [per, shiftPer(per, -1)];
     return api.iva.load(periodos).then((data) => {
       setLiq((prev) => {
         const next = { ...prev };
         periodos.forEach((p) => {
-          Object.keys(next).forEach((k) => { if (k.endsWith('_' + p)) delete next[k]; });
-          Object.entries((data.liq && data.liq[p]) || {}).forEach(([ruc, doc]) => { next[liqKey(ruc, p)] = doc; });
+          Object.keys(next).forEach((k) => {
+            if (k.endsWith('_' + p) && !guardandoRef.current.has(k)) delete next[k];
+          });
+          Object.entries((data.liq && data.liq[p]) || {}).forEach(([ruc, doc]) => {
+            const k = liqKey(ruc, p);
+            const local = prev[k];
+            // Nunca se pisa un cambio más nuevo con una respuesta vieja.
+            if (guardandoRef.current.has(k)) return;
+            if (local && Number(local.actualizado) > Number(doc && doc.actualizado)) return;
+            next[k] = doc;
+          });
         });
         return next;
       });
@@ -188,7 +212,7 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
       t: lastDigit(c.ruc),
       v: c.ruc ? vencDe(config, c, l, periodo) : null,
       k: l ? calc(l, ctx) : null,
-      estado: l ? (l.estado || 'pend') : 'none',
+      estado: c.presentadoPlanilla ? 'pres' : l ? (l.estado || 'pend') : 'none',
     };
   }).sort((a, b) => (a.v ? a.v.fecha : 0) - (b.v ? b.v.fecha : 0) || a.c.nombre.localeCompare(b.c.nombre)), [filas, liq, periodo, config]);
 
@@ -218,19 +242,28 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
     }
   }, [config, toast]);
 
-  const handleDocSaved = useCallback((ruc, per, doc) => {
-    setLiq((prev) => ({ ...prev, [liqKey(ruc, per)]: doc }));
+  const handleDocSaved = useCallback((ruc, per, doc, guardado) => {
+    const k = liqKey(ruc, per);
+    setLiq((prev) => ({ ...prev, [k]: doc }));
+    if (guardado) {
+      guardandoRef.current.set(k, guardado);
+      guardado.finally(() => {
+        if (guardandoRef.current.get(k) === guardado) guardandoRef.current.delete(k);
+      });
+    }
   }, []);
 
   const handleClienteSaved = useCallback((ruc, data) => {
     setExtras((prev) => ({ ...prev, [ruc]: { ...(prev[ruc] || {}), ...data } }));
   }, []);
 
+  // Al volver se recarga, pero recién cuando terminó lo que el editor
+  // guarda al cerrarse (se guarda al desmontarse, por eso el setTimeout).
   const closeEditor = useCallback(() => {
     setEditRuc(null);
     setView('tablero');
-    load(periodo);
-  }, [load, periodo]);
+    setTimeout(() => { esperarGuardados().then(() => load(periodo)); }, 0);
+  }, [load, periodo, esperarGuardados]);
 
   const exportPdf = async () => {
     toast('Generando PDF…');

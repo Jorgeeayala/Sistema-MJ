@@ -138,6 +138,8 @@ function cpNormalizar_(c, usuario) {
   out.agro = !!c.agro && cpNum_(c.g5) > 0;
   out.imputa = { iva: !!imp.iva, ire: !!imp.ire, irp: !!imp.irp };
   out.asociado = tipo === 'nc' ? cpTexto_(c.asociado, 40) : '';
+  // Timbrado de la factura que corrige la NC (lo pide el archivo RG 90).
+  out.timbradoAsociado = tipo === 'nc' ? cpTexto_(c.timbradoAsociado, 20).replace(/\D/g, '').slice(0, 8) : '';
   return out;
 }
 

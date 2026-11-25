@@ -59,6 +59,9 @@ original.
 | CAMBIO-25 | RUC sólo por la API de TuRuc: al cambiar el RUC se reemplaza el nombre, RUC con DV del padrón, estado de la consulta visible; sin cálculo propio del DV ni autocompletado local | En prueba | No |
 | CAMBIO-26 | Nombre → RUC: al escribir el nombre se buscan contribuyentes en TuRuc (aunque ya haya RUC); al elegir uno se actualizan nombre y RUC con DV; aviso si el nombre no corresponde al RUC | En prueba | No |
 | CAMBIO-27 | Facturas y recibos en dólares: el tipo de cambio se completa solo con la cotización de la DNIT del día anterior (compras: vendedor; ventas: comprador); editable, con botón «Usar». Apps Script nuevo `AppsScript-Cotizaciones.gs` | En prueba | No |
+| CAMBIO-28 | Vencimientos IVA: al marcar «Presentado» y volver a la lista, ya no queda «Al cliente» con días de retraso (la recarga pisaba el guardado); también cuenta el «Presentado» de la ficha del cliente; PDF con el estado «Al grupo» | En prueba | No |
+| CAMBIO-29 | Comprobantes → botón «Marangatu»: archivo .zip para importar el registro de comprobantes (RG 90) del mes, con revisión previa; NC con timbrado de la factura asociada; al importar de Marangatu las NC quedan del lado correcto | En prueba | No |
+| CAMBIO-30 | Comprobantes: «Total de la factura» y reparto entre gravado 10%, 5% y exento (todo a una tasa, con el IVA del ticket para súper/farmacia, o a mano con el resto al 10%); no guarda si no cuadra | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -678,4 +681,58 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha:**
   - Parser con páginas simuladas idénticas a las de la DNIT: día anterior; cambio de mes (01/11 → 31/10); día no publicado → último publicado; fecha inválida.
   - Formulario (Playwright, backend simulado): compra → vendedor; pasar a venta → comprador; valor a mano + cambio de fecha → no se pisa y aparece «Usar»; guardar y volver a abrir → se conserva, 0 consultas.
+
+### CAMBIO-28 · «Presentado» que no se reflejaba en Vencimientos IVA
+
+- **Síntoma:** se cambiaba el Estado a «Presentado» en el IVA de un cliente y, al volver a la lista, seguía «Al cliente» con días de retraso. Se corregía solo al tocar Actualizar o con la recarga automática de cada minuto.
+- **Causa:** al volver, la lista pedía los datos al servidor **al mismo tiempo** que se guardaba el cambio. En Apps Script el guardado tarda 1–3 s, así que la respuesta traía el estado anterior y pisaba el nuevo.
+- **Arreglo** (`IvaModule.jsx`, `IvaEditor.jsx`):
+  - Al volver, la lista espera a que termine el guardado y recién entonces recarga.
+  - Mientras haya un guardado en curso, o si lo de la pantalla es más nuevo (`actualizado`), una respuesta del servidor no lo reemplaza. Esto también vale para la recarga automática.
+- **Además:**
+  - Si la planilla tiene la columna «Presentado» y en la ficha del cliente figura SÍ, en la lista cuenta como Presentado y no muestra retraso, igual que en el aviso diario. En el editor aparece una nota.
+  - El PDF de la lista no tenía texto para el estado «Al grupo»; ahora lo tiene.
+- **Prueba hecha** (Playwright, backend simulado, guardado con 2,5 s de demora como Apps Script):
+  - Antes del arreglo: Presentado → volver → «Al cliente | 17 días de retraso».
+  - Después: «Presentado | sin retraso» enseguida, a los 4 s y tras Actualizar. En el servidor quedaron los guardados `env` y `pres` en orden.
+
+### CAMBIO-29 · Archivo RG 90 para importar en Marangatu
+
+- Primer paso para reemplazar la carga de facturas del SIGA: lo cargado en **Comprobantes** se sube a Marangatu con un archivo, sin volver a tipearlo.
+- **Botón «Marangatu»** (junto a Excel) → ventana de revisión del mes del cliente:
+  - Cuántos van a **Ventas** (facturas emitidas y NC recibidas) y a **Compras** (facturas recibidas y NC emitidas), según la guía de la DNIT.
+  - **Para corregir**: los que Marangatu rechazaría, con el motivo y un botón **Corregir** que abre el comprobante. Al guardar, la ventana se actualiza.
+    - Motivos: timbrado que no tiene 8 dígitos, número sin la forma 001-001-0000001, total en cero, falta el tipo de cambio, proveedor sin RUC en compras, falta el impuesto imputado en ventas, NC sin número o timbrado de la factura que corrige.
+  - No van los recibos de dinero ni los comprobantes con fecha de otro mes; se avisa cuántos son.
+  - **Descargar .zip**:
+    - Nombre `RUC_REG_MMAAAA_V0001` (sin DV); el número cambia en cada descarga.
+    - Adentro, un .txt UTF-8 separado por tabulaciones, sin encabezado: ventas de 19 columnas y compras de 20 (con «No imputa»).
+    - Montos en guaraníes enteros; los de dólares se pasan con el tipo de cambio y van con moneda extranjera «S».
+    - Si son más de 5.000 comprobantes, se divide en varios archivos.
+  - Tipo de comprobante: factura 109, NC 110. Lo importado de Marangatu con otro tipo en la nota (ticket 112, autofactura 101, nota de débito 111, despacho 107…) conserva su código.
+  - Identificación: RUC con DV → 11 (sin DV); sólo números → cédula 12; vacío → «Sin nombre» 15 con «X».
+- **Nota de crédito:** casilla nueva «Timbrado de esa factura», que el archivo exige. Se guarda en el Apps Script (actualizar `AppsScript-Comprobantes.gs`).
+- **Corrección al importar el detalle de Marangatu:** en Marangatu las NC recibidas se registran en Ventas y las emitidas en Compras, y la app las importaba al revés. Una NC de un proveedor entraba como emitida por el cliente y restaba ventas en vez de compras. Ahora quedan del lado correcto y traen el timbrado de la factura asociada en su casilla.
+- **Prueba hecha:**
+  - Generador (Node): factura de venta, factura de compra a crédito, NC recibida, NC emitida (con el timbrado en el texto viejo «· timbrado …»), compra en USD (110 × 6.412,54 = 705.379), venta sin RUC (15/X), compra sin imputar (No imputa S), ticket 112 (sólo total), recibo excluido, comprobante de otro mes excluido, uno con errores.
+  - El .zip pasa `unzip -t`.
+  - Pantalla (Playwright): 3 comprobantes cargados; la NC sin timbrado asociado aparece en «Para corregir»; Corregir → guardar → 2 en Ventas y 1 en Compras; descarga `80001184_REG_102026_V0001.zip` con las 3 filas correctas.
+  - Importador: una NC en VENTAS queda «compra» (recibida) y una en COMPRAS queda «venta» (emitida).
+
+### CAMBIO-30 · Total de la factura y reparto entre 10%, 5% y exento
+
+- **Pedido:** cargar el total de la factura y que se reparta en las gravadas y el IVA. En el súper y la farmacia un mismo ticket mezcla tasas: el 5% es para la canasta básica (arroz, fideos, aceite, yerba, leche, huevos, harina, sal) y los medicamentos, y el resto va al 10%.
+- **En el formulario** (factura y nota de crédito), dentro de los montos:
+  - **Total de la factura** primero, y **Repartir** con estas opciones:
+    - **Todo 10%** (lo que viene marcado en un comprobante nuevo), **Todo 5%** o **Exento**.
+    - **Con el IVA del ticket:** se copian «IVA 10%» e «IVA 5%» de la liquidación del ticket. Gravado 10% = IVA × 11, gravado 5% = IVA × 21, y lo que sobra del total es exento. Si el ticket redondea unos guaraníes, se ajusta solo.
+    - **A mano:** al cargar el 5% o el exento, lo que falta para el total va al 10%. Escribir cualquier columna pasa a este modo.
+  - El cuadro de la derecha muestra el total y el **IVA total**.
+  - Si las columnas no suman el total, aparece «Faltan Gs. X…» o «suman Gs. X más…», y **no deja guardar** hasta que cuadre.
+  - Al editar un comprobante guardado, el total es la suma de sus columnas y el modo es «A mano». El total no se guarda aparte: es la suma, como siempre.
+  - En dólares funciona igual, con decimales.
+- Función `repartirTotal` en `comprobantesCore.js`.
+- **Prueba hecha:**
+  - Función (Node): 10.000 todo 10%, 5% y exento. Ticket con IVA 600 / 150 → 6.600 / 3.150 / 250. Ticket con redondeo (9.980, IVA 545 / 190) → 5.990 / 3.990 / 0. Resto al 10%. Montos en USD.
+  - Pantalla (Playwright): total 10.000 → Todo 10% → Todo 5% → IVA del ticket → 5% a mano (el 10% se recalcula a 7.650) → 10% a mano (aviso «Faltan Gs. 2.650», no guarda) → vuelve a cuadrar y guarda → al editar, total 10.000 y «A mano». Vista de celular (390 px) revisada.
 

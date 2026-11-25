@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Copy, Download, FilePlus2, FileText, Pencil, Printer, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Copy, Download, FilePlus2, FileText, Pencil, Printer, RefreshCw, Search, Sparkles, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
 import { useClientsData, useClientsMeta } from '../context/ClientsContext';
 import { ClienteSelect } from '../comun/ClienteSelect';
@@ -8,6 +8,7 @@ import { MESES, firma, gs, periodoFiscalDeHoja } from '../iva/ivaCore.js';
 import { getIvaConfig } from '../iva/ivaConfigCache';
 import FormComprobante from './FormComprobante';
 import LeerDocumentos from './LeerDocumentos';
+import ExportarRg90 from './ExportarRg90';
 import AvisoCambioIva from '../iva/AvisoCambioIva';
 import { EMISORES, FORMAS_PAGO, IMPUESTOS, TIPOS, calcular, comprobanteVacio, esRecibo, normalizar, periodoDe, reciboEmitido, totales } from './comprobantesCore.js';
 import { descargarReciboPdf } from './reciboPdf';
@@ -57,6 +58,7 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
   const [filtro, setFiltro] = useState('todos');
   const [buscar, setBuscar] = useState('');
   const [form, setForm] = useState(null); // { key, inicial, periodoAnterior }
+  const [rg90, setRg90] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [errorForm, setErrorForm] = useState('');
   const [borrar, setBorrar] = useState(null);
@@ -352,6 +354,9 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
                   <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar nombre, RUC, número o timbrado…" aria-label="Buscar comprobantes" />
                 </div>
                 <button type="button" className="rx-btn rx-btn-outline" onClick={descargar} disabled={!visibles.length}><Download size={15} aria-hidden="true" /> Excel</button>
+                <button type="button" className="rx-btn rx-btn-outline cp-btn-rg90" onClick={() => setRg90(true)} disabled={!lista.length} title="Archivo para importar en Marangatu (RG 90)">
+                  <Upload size={15} aria-hidden="true" /> Marangatu
+                </button>
               </div>
 
               {lista.length === 0 ? (
@@ -428,6 +433,10 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
             </>
           )}
         </>
+      )}
+
+      {rg90 && cliente && (
+        <ExportarRg90 lista={lista} cliente={cliente} periodo={periodo} onCorregir={abrirEditar} onCerrar={() => setRg90(false)} />
       )}
 
       {form && (

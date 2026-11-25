@@ -243,7 +243,7 @@
   .cp-span2 {
     grid-column: 1 / -1;
   }
-  .cp-seg:not(.cp-seg-3) button {
+  .cp-seg:not(.cp-seg-3):not(.cp-seg-5) button {
     font-size: 0;
   }
   .cp-seg-corto {
@@ -862,4 +862,53 @@
   color: var(--accent, #2563eb);
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* Archivo para Marangatu (RG 90) · CAMBIO-29 */
+.cp-rg90 { max-width: 720px; }
+.cp-rg90-intro { margin: 0 0 12px; }
+.cp-rg90-resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; }
+.cp-rg90-resumen .is-alerta strong { color: #b42318; }
+.cp-rg90-nota { font-size: 0.86rem; color: var(--muted, #5b6b7b); margin: 6px 0; }
+.cp-rg90-errores h3 { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; color: #b42318; margin: 12px 0 6px; }
+.cp-rg90-errores > ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.cp-rg90-errores > ul > li { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; border: 1px solid #f3c6c2; background: #fff6f5; border-radius: 10px; padding: 8px 10px; }
+.cp-rg90-errores > ul > li ul { margin: 4px 0 0; padding-left: 18px; font-size: 0.86rem; }
+.cp-rg90-corregir { flex-shrink: 0; }
+.cp-rg90-ok { display: flex; gap: 6px; align-items: center; margin-top: 12px; color: #0e6b4f; font-size: 0.9rem; }
+@media (max-width: 560px) { .cp-rg90-resumen { grid-template-columns: 1fr; } }
+
+/* Total de la factura y su reparto (CAMBIO-30) */
+.cp-reparto {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr);
+  gap: 12px;
+  align-items: end;
+}
+.cp-reparto-modo { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cp-reparto-modo > span { font-size: var(--rx-fs-xs, 13px); font-weight: 600; color: var(--rx-ink); }
+.cp-seg-5 { grid-template-columns: repeat(5, minmax(0, auto)); }
+.cp-seg-5 button { min-height: 36px; padding: 0 8px; font-size: var(--rx-fs-xs, 13px); white-space: nowrap; }
+.cp-reparto-iva {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2fr);
+  gap: 12px;
+  align-items: end;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--rx-soft);
+}
+.cp-reparto-ayuda { margin: 0; font-size: var(--rx-fs-2xs, 12px); color: var(--rx-muted); align-self: center; }
+.cp-total small { color: var(--rx-muted); font-size: var(--rx-fs-2xs, 12px); }
+.cp-reparto-dif {
+  display: flex; align-items: center; gap: 6px;
+  font-size: var(--rx-fs-xs, 13px); color: #9a6700;
+}
+.cp-reparto-dif.is-error { color: #b42318; font-weight: 600; }
+@media (max-width: 720px) {
+  .cp-reparto { grid-template-columns: 1fr; }
+  .cp-seg-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cp-seg-5 button { white-space: normal; line-height: 1.15; padding: 4px; }
+  .cp-reparto-iva { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-reparto-ayuda { grid-column: 1 / -1; }
 }
