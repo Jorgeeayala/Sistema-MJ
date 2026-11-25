@@ -34,7 +34,8 @@ function recordarContraparte(ruc, c) {
   if (!c.ruc || !c.nombre) return;
   try {
     const lista = leerContrapartes(ruc).filter((x) => x.ruc !== c.ruc);
-    lista.unshift({ ruc: c.ruc, nombre: c.nombre });
+    // En compras se recuerda también el % de crédito deducible del proveedor.
+    lista.unshift(c.op === 'compra' && c.tipo !== 'recibo' ? { ruc: c.ruc, nombre: c.nombre, deducible: Number(c.deducible) || 100 } : { ruc: c.ruc, nombre: c.nombre });
     localStorage.setItem(CONTRAPARTES_KEY + ruc, JSON.stringify(lista.slice(0, 400)));
   } catch { /* opcional */ }
 }
@@ -114,7 +115,11 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
 
   const contrapartes = useMemo(() => {
     const vistas = new Map();
-    lista.forEach((c) => { if (c.ruc && c.nombre && !vistas.has(c.ruc)) vistas.set(c.ruc, { ruc: c.ruc, nombre: c.nombre }); });
+    // Lo más reciente primero: el % deducible que vale es el último usado.
+    [...lista].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))).forEach((c) => {
+      if (!c.ruc || !c.nombre || vistas.has(c.ruc)) return;
+      vistas.set(c.ruc, c.op === 'compra' && c.tipo !== 'recibo' ? { ruc: c.ruc, nombre: c.nombre, deducible: Number(c.deducible) || 100 } : { ruc: c.ruc, nombre: c.nombre });
+    });
     if (ruc) leerContrapartes(ruc).forEach((x) => { if (!vistas.has(x.ruc)) vistas.set(x.ruc, x); });
     return [...vistas.values()];
     // contrapartesVer: refresca después de guardar (localStorage).
@@ -233,17 +238,18 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
   const descargar = async () => {
     const XLSX = await import('xlsx');
     const cab = ['Operación', 'Tipo', 'Fecha', 'Número', 'Timbrado', 'Condición', 'RUC', 'Nombre', 'Moneda', 'Cambio',
-      'Gravado 10%', 'IVA 10%', 'Gravado 5%', 'IVA 5%', 'Exento', 'Total Gs.', 'Imputa IVA', 'Imputa IRE', 'Imputa IRP', 'Comprobante asociado', 'Concepto / nota', 'Forma de pago'];
+      'Gravado 10%', 'IVA 10%', 'Gravado 5%', 'IVA 5%', 'Exento', 'Total Gs.', 'Imputa IVA', 'Imputa IRE', 'Imputa IRP', 'Comprobante asociado', 'Concepto / nota', 'Forma de pago', '% crédito deducible', 'IVA deducible'];
     const filas = visibles.map((c) => {
       const k = calcular(c);
       const s = c.tipo === 'nc' ? -1 : 1;
       if (esRecibo(c)) {
         return [EMISORES[c.emisor] || 'Recibo', TIPOS.recibo, fechaCorta(c.fecha), c.numero, '', '', c.ruc, c.nombre, c.moneda, c.moneda === 'USD' ? c.cambio : '',
-          '', '', '', '', '', k.total, '', '', '', c.facturas || '', [c.concepto, c.nota].filter(Boolean).join(' · '), [FORMAS_PAGO[c.formaPago], c.detallePago].filter(Boolean).join(' - ')];
+          '', '', '', '', '', k.total, '', '', '', c.facturas || '', [c.concepto, c.nota].filter(Boolean).join(' · '), [FORMAS_PAGO[c.formaPago], c.detallePago].filter(Boolean).join(' - '), '', ''];
       }
       return [c.op === 'compra' ? 'Compra' : 'Venta', TIPOS[c.tipo], fechaCorta(c.fecha), c.numero, c.timbrado, c.condicion === 'credito' ? 'Crédito' : 'Contado',
         c.ruc, c.nombre, c.moneda, c.moneda === 'USD' ? c.cambio : '', s * k.g10, s * k.iva10, s * k.g5, s * k.iva5, s * k.ex, s * k.total,
-        c.imputa.iva ? 'S' : 'N', c.imputa.ire ? 'S' : 'N', c.imputa.irp ? 'S' : 'N', c.asociado || '', c.nota || '', ''];
+        c.imputa.iva ? 'S' : 'N', c.imputa.ire ? 'S' : 'N', c.imputa.irp ? 'S' : 'N', c.asociado || '', c.nota || '', '',
+        c.op === 'compra' ? k.pct : '', c.op === 'compra' ? s * k.ivaDeducible : ''];
     });
     const ws = XLSX.utils.aoa_to_sheet([[`Registro de comprobantes · ${cliente ? cliente.nombre : ruc} · ${perTexto(periodo)}`], [], cab, ...filas]);
     const wb = XLSX.utils.book_new();
@@ -401,6 +407,7 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
                             <td data-l="Imputa" className={esRecibo(c) ? 'cp-vacio' : ''}>
                               {Object.keys(IMPUESTOS).filter((x) => c.imputa && c.imputa[x]).map((x) => <span key={x} className="cp-tag">{IMPUESTOS[x]}</span>)}
                               {!esRecibo(c) && !(c.imputa && (c.imputa.iva || c.imputa.ire || c.imputa.irp)) && <span className="cp-tag is-no">No imputa</span>}
+                              {k.pct < 100 && <span className="cp-tag is-ded" title={`Crédito fiscal deducible: ${k.pct}% del IVA (Gs. ${gs(k.ivaDeducible)})`}>{k.pct}% créd.</span>}
                             </td>
                             <td className="cp-acciones">
                               {borrar && borrar.id === c.id ? (

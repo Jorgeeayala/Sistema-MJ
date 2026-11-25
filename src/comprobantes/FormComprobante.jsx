@@ -6,7 +6,7 @@ import { manejarEnter, moverFoco } from '../comun/navegacionEnter';
 import MoneyInput from '../iva/MoneyInput';
 import {
   CONDICIONES, EMISORES, FORMAS_PAGO, IMPUESTOS, MONEDAS, OPERACIONES, TIPOS,
-  calcular, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, repartirTotal, revisar,
+  DEDUCIBLES, calcular, formatearNumero, mascaraNumero, numeroValido, montoEnLetras, periodoDe, reciboEmitido, repartirTotal, revisar,
 } from './comprobantesCore.js';
 import { baseRuc, consultarRuc, recordarContribuyente } from './padronRuc.js';
 import NombrePadron from './NombrePadron';
@@ -45,6 +45,19 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
   const quien = venta ? 'Cliente' : 'Proveedor';
   const agroVisible = Number(c.g5) > 0 && (venta ? c.tipo === 'factura' || c.tipo === 'nc' : c.tipo === 'nc');
 
+  // --- Crédito fiscal deducible (compras) ----------------------------------
+  // Se recuerda por proveedor: si el súper se cargó al 30%, la próxima
+  // factura de ese RUC viene al 30%. Elegirlo a mano manda.
+  const deducibleManualRef = useRef(editando);
+  const deducibleRecordado = (base) => {
+    const x = (contrapartes || []).find((p) => baseRuc(p.ruc) === base && p.deducible);
+    return x ? Number(x.deducible) || 100 : 100;
+  };
+  const conDeducible = (x, base) => (deducibleManualRef.current || x.op !== 'compra' || x.tipo === 'recibo'
+    ? x
+    : { ...x, deducible: deducibleRecordado(base) });
+  const elegirDeducible = (n) => { deducibleManualRef.current = true; set({ deducible: n }); };
+
   // El RUC (con DV) y el nombre salen sólo del padrón de TuRuc: la app no
   // calcula nada por su cuenta.
   const alRuc = (v) => set({ ruc: v.toUpperCase().replace(/\s+/g, '') });
@@ -72,6 +85,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     setPadron({ base, estado: 'buscando' });
     let vivo = true;
     const t = setTimeout(async () => {
+      setC((x) => (baseRuc(x.ruc) !== base ? x : conDeducible(x, base)));
       const dato = await consultarRuc(base);
       if (!vivo) return;
       if (dato === undefined) { setPadron({ base, estado: 'error' }); return; }
@@ -86,7 +100,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
       // Se cortó antes de responder (se siguió escribiendo): se vuelve a pedir.
       if (aplicadoRef.current === base) aplicadoRef.current = '__pendiente__';
     };
-  }, [baseActual]);
+  }, [baseActual]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Nombre elegido en la lista de TuRuc: actualiza también el RUC (con DV).
   const alElegirNombre = (dato) => {
@@ -95,7 +109,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     aplicadoRef.current = base; // ya está consultado: no se vuelve a pedir
     autoNombreRef.current = dato.razonSocial;
     setPadron({ base, estado: 'ok', dato });
-    set({ nombre: dato.razonSocial, ruc: dato.ruc });
+    setC((x) => conDeducible({ ...x, nombre: dato.razonSocial, ruc: dato.ruc }, base));
   };
 
   const estadoPadron = padron && padron.base === baseActual ? (
@@ -524,6 +538,25 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
               </label>
             )}
           </fieldset>
+
+          {c.op === 'compra' && !recibo && (
+            <div className="cp-deducible">
+              <div className="cp-deducible-fila">
+                <span id="cp-ded-lbl">Crédito fiscal deducible</span>
+                <div className="cp-seg cp-seg-ded" role="radiogroup" aria-labelledby="cp-ded-lbl">
+                  {DEDUCIBLES.map((n) => (
+                    <button key={n} type="button" role="radio" aria-checked={k.pct === n} className={k.pct === n ? 'is-on' : ''} onClick={() => elegirDeducible(n)}>{n}%</button>
+                  ))}
+                </div>
+                {k.pct < 100 && <strong className="cp-ded-calc">IVA Gs. {gs(k.iva)} → deducible Gs. {gs(k.ivaDeducible)}</strong>}
+              </div>
+              <small className="cp-ded-ayuda">
+                Sólo para quien presta <b>únicamente</b> servicios personales, sin IRE. <b>30%</b>: alimentos del súper o compra de vehículo.
+                {' '}<b>50%</b>: alquiler compartido con la vivienda, luz, agua o teléfono. Un local usado sólo para trabajar va al 100%.
+                La factura se registra completa; el porcentaje recorta el IVA que pasa al 120.
+              </small>
+            </div>
+          )}
 
           <div className="cp-imputa" role="group" aria-label="Imputar a">
             <span>Imputar a</span>

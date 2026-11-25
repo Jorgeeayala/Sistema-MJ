@@ -51,6 +51,7 @@ export function comprobanteVacio(base = {}) {
     imputa: { iva: true, ire: false, irp: false, ...(base.imputa || {}) },
     asociado: '',
     timbradoAsociado: '',
+    deducible: 100,
     nota: '',
     // Recibos
     emisor: base.emisor || 'cliente',
@@ -112,6 +113,7 @@ export function normalizar(c) {
       imputa: { iva: !!imp.iva, ire: !!imp.ire, irp: !!imp.irp },
       asociado: tipo === 'nc' ? txt(c.asociado, 40) : '',
       timbradoAsociado: tipo === 'nc' ? String(c.timbradoAsociado ?? '').replace(/\D/g, '').slice(0, 8) : '',
+      deducible: pctDeducible({ ...c, tipo }),
     };
   }
   if (c.cargadoPor) out.cargadoPor = txt(c.cargadoPor, 80);
@@ -171,18 +173,33 @@ export function rucValido(v) {
 export const periodoDe = (fecha) => (/^\d{4}-\d{2}/.test(fecha || '') ? fecha.slice(0, 7) : '');
 
 // Montos en guaraníes (los de dólares se pasan con el tipo de cambio).
+// Crédito fiscal deducible (Decreto 8175/2022, art. 19 del Decreto 3107/2019):
+// prestadores de servicios personales SIN IRE (sólo esa actividad) pueden
+// deducir el 30% del IVA crédito de alimentos (súper) y de la compra de
+// vehículos, y el 50% del de alquiler compartido con la vivienda y de luz,
+// agua y teléfono. Sólo en compras (facturas y NC recibidas). La factura se
+// registra completa; lo que se recorta es el IVA que pasa al 120.
+export const DEDUCIBLES = [100, 50, 30];
+export function pctDeducible(c) {
+  if (!c || c.op !== 'compra' || esRecibo(c)) return 100;
+  const n = Number(c.deducible);
+  return n === 30 || n === 50 ? n : 100;
+}
+
 export function calcular(c) {
   const f = c.moneda === 'USD' ? Number(c.cambio) || 0 : 1;
   if (esRecibo(c)) {
     const total = Math.round((Number(c.monto) || 0) * f);
-    return { g10: 0, g5: 0, ex: 0, iva10: 0, iva5: 0, base10: 0, base5: 0, iva: 0, total };
+    return { g10: 0, g5: 0, ex: 0, iva10: 0, iva5: 0, base10: 0, base5: 0, iva: 0, total, pct: 100, ivaDeducible: 0 };
   }
   const g10 = Math.round((Number(c.g10) || 0) * f);
   const g5 = Math.round((Number(c.g5) || 0) * f);
   const ex = Math.round((Number(c.ex) || 0) * f);
   const iva10 = Math.round(g10 / 11);
   const iva5 = Math.round(g5 / 21);
-  return { g10, g5, ex, iva10, iva5, base10: g10 - iva10, base5: g5 - iva5, iva: iva10 + iva5, total: g10 + g5 + ex };
+  const pct = pctDeducible(c);
+  const ivaDeducible = pct === 100 ? iva10 + iva5 : Math.round(((iva10 + iva5) * pct) / 100);
+  return { g10, g5, ex, iva10, iva5, base10: g10 - iva10, base5: g5 - iva5, iva: iva10 + iva5, total: g10 + g5 + ex, pct, ivaDeducible };
 }
 
 // Totales del mes, separando ventas y compras. Las notas de crédito restan.
@@ -212,7 +229,7 @@ export function totales(lista) {
   // Débito de ventas menos crédito de compras (sólo lo imputado a IVA).
   const ivaImputado = (op) => lista
     .filter((c) => !esRecibo(c) && c.op === op && c.imputa && c.imputa.iva)
-    .reduce((s, c) => s + (c.tipo === 'nc' ? -1 : 1) * calcular(c).iva, 0);
+    .reduce((s, c) => s + (c.tipo === 'nc' ? -1 : 1) * calcular(c).ivaDeducible, 0);
   t.saldoIva = ivaImputado('venta') - ivaImputado('compra');
   return t;
 }
@@ -243,12 +260,16 @@ export function aListasIva(lista) {
     const k = calcular(c);
     const dest = casillas(c);
     const contraparte = [c.ruc, c.nombre].filter(Boolean).join(' ');
+    // Crédito parcial (30% / 50%): al 120 pasa esa parte de la gravada, que
+    // es la que genera ese porcentaje del IVA. El exento no cambia.
+    const etiqueta = (k.pct < 100 ? `${k.pct}% deducible · ` : '') + contraparte;
     let alguno = false;
     for (const parte of ['g10', 'g5', 'ex']) {
       if (!k[parte]) continue;
       const key = dest[parte];
       if (!LIST_BY[key]) continue;
-      (out[key] = out[key] || []).push({ m: k[parte], iva: true, f: c.fecha || '', n: c.numero || '', tb: c.timbrado || '', t: contraparte.slice(0, 80) });
+      const m = parte === 'ex' || k.pct === 100 ? k[parte] : Math.round((k[parte] * k.pct) / 100);
+      (out[key] = out[key] || []).push({ m, iva: true, f: c.fecha || '', n: c.numero || '', tb: c.timbrado || '', t: etiqueta.slice(0, 80) });
       alguno = true;
     }
     if (alguno) usados.push(c.id);
