@@ -69,7 +69,7 @@ Archivos: `src/screens/ClientDetail.jsx`, `src/components/BuzonPanel.jsx`,
 `src/components/PendingClientOpener.jsx`, `src/hooks/useAvisos.js`,
 `src/ui-executive/recepcion-buzon.css`, `src/App.jsx`, `src/api.js`,
 `src/utils.js`, `AppsScript-Avisos.gs` (nuevo) y
-`AppsScript-Code-auth-PROPUESTA.gs` (2 líneas en `doPost`).
+`AppsScript-Codigo.gs` (2 líneas en `doPost`).
 `tools/smoke/server.mjs` suma `PLANILLA=mj` y el Buzón para probar sin Google.
 
 Para probarlo con tu Apps Script:

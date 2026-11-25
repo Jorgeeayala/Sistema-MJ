@@ -587,6 +587,12 @@ export default function App({
   const { marcarLeidos: marcarAvisosLeidos } = buzon;
   const handleOpenAviso = useCallback(
     (aviso) => {
+      // Avisos del sistema sin cliente (p. ej. «Seguridad: cuenta bloqueada»):
+      // sólo se marcan como leídos; el Buzón queda abierto con su nota.
+      if (!Number(aviso.fila) || !aviso.anio || !aviso.mes) {
+        if (!aviso.leido) marcarAvisosLeidos([aviso.id]);
+        return;
+      }
       setBuzonOpen(false);
       if (!aviso.leido) marcarAvisosLeidos([aviso.id]);
       if (api.hasPendingSaves()) api.flushPendingSaves().catch(() => {});

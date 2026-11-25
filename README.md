@@ -258,7 +258,7 @@ src/
   ui-executive/           panel del período (interfaz actual)
   iva/                    Vencimientos IVA (cálculo, editor, ficha, PDF)
   components/             modales / utilidades de UI
-AppsScript-Code-auth-PROPUESTA.gs   backend de referencia (Apps Script)
+AppsScript-Codigo.gs   backend de referencia (Apps Script)
 AppsScript-Iva.gs                   módulo de IVA del backend (archivo aparte)
 AppsScript-Marcaciones.gs           horarios de Marcaciones del backend (archivo aparte)
 ```

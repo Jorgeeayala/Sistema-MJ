@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const leer = (f) => readFileSync(join(RAIZ, f), 'utf8');
 
-let auth = leer('AppsScript-Code-auth-PROPUESTA.gs');
+let auth = leer('AppsScript-Codigo.gs');
 const ORIGINAL = 'return SpreadsheetApp.openById(ADMIN_SPREADSHEET_ID);';
 if (!auth.includes(ORIGINAL)) throw new Error('No se encontró getAdminSpreadsheet en el backend: revisar el generador.');
 auth = auth.replace(ORIGINAL,
@@ -24,7 +24,7 @@ auth = auth.replace(ORIGINAL,
   '  return SpreadsheetApp.openById(id);');
 
 const partes = [
-  ['AppsScript-Code-auth-PROPUESTA.gs', auth],
+  ['AppsScript-Codigo.gs', auth],
   ['AppsScript-Iva.gs', leer('AppsScript-Iva.gs')],
   ['AppsScript-Marcaciones.gs', leer('AppsScript-Marcaciones.gs')],
   ['AppsScript-Avisos.gs', leer('AppsScript-Avisos.gs')],

@@ -17,7 +17,7 @@ Estado de referencia: autenticación individual y configuración inicial de PIN 
 - [ ] **Rotar el token global que sigue vigente durante testing** (sin cortar el servicio).
   El servidor acepta `API_TOKEN` y, mientras exista, también `API_TOKEN_ANTERIOR`.
   1. Reemplazar `isAuthorized` en `Código.gs` por la versión de
-     `AppsScript-Code-auth-PROPUESTA.gs` y publicar una **Nueva versión**.
+     `AppsScript-Codigo.gs` y publicar una **Nueva versión**.
   2. Generar un token nuevo largo y aleatorio fuera del repositorio (32+ caracteres).
   3. Script Properties: crear `API_TOKEN_ANTERIOR` con el valor actual y poner el
      nuevo en `API_TOKEN`. Desde acá funcionan las dos.
@@ -84,17 +84,17 @@ Estado de referencia: autenticación individual y configuración inicial de PIN 
 ## Recuperación y gestión de usuarios
 
 - [x] Agregar una opción autenticada **Cambiar mi PIN**.
-  - Implementada en `AppsScript-Code-auth-PROPUESTA.gs` (acción `changePin`),
+  - Implementada en `AppsScript-Codigo.gs` (acción `changePin`),
     `src/api.js`, `src/components/SettingsDialog.jsx` y `src/App.jsx`.
   - Vive dentro del modal **Configuración**, junto con el tema claro/oscuro.
   - El cambio de usuario queda donde estaba (píldora de usuario en la barra),
     sin exponerlo para usuarios normales en el panel de Configuración.
   - Falta desplegar el backend actualizado y probar contra el Web App real.
 - [x] Evaluar un panel exclusivo para `SUPERUSUARIO` que restablezca un PIN temporal y fuerce su cambio.
-  - Implementado en `AppsScript-Code-auth-PROPUESTA.gs` (acciones `adminListUsers` y `adminResetPin` con hash `v1-temp:`), `src/api.js`, `src/components/SettingsDialog.jsx` y `src/App.jsx`.
+  - Implementado en `AppsScript-Codigo.gs` (acciones `adminListUsers` y `adminResetPin` con hash `v1-temp:`), `src/api.js`, `src/components/SettingsDialog.jsx` y `src/App.jsx`.
   - Cuando un usuario ingresa con PIN temporal (`mustChangePin: true`), se abre automáticamente el diálogo de cambio obligatorio de PIN antes de continuar.
 - [x] Implementar baja/reactivación de usuarios y revocación inmediata de todas sus sesiones.
-  - Implementado en `AppsScript-Code-auth-PROPUESTA.gs` (acciones `adminSetUserActive` sobre columna D `ESTADO` y `adminRevokeUserSessions`) y expuesto en Configuración para `SUPERUSUARIO`.
+  - Implementado en `AppsScript-Codigo.gs` (acciones `adminSetUserActive` sobre columna D `ESTADO` y `adminRevokeUserSessions`) y expuesto en Configuración para `SUPERUSUARIO`.
 - [x] Evaluar validación al recuperar el foco y bloqueo `fail closed` cuando no se pueda renovar autorización.
   - En `src/App.jsx`, al volver a la pestaña (`visibilitychange` / `focus`) se valida la sesión contra el servidor de inmediato (con throttle de 5 s) y se fuerza el cierre (`fail closed`) si expiró por tiempo/inactividad o si falla reiteradamente la renovación.
 
@@ -190,7 +190,7 @@ quedó fuera de la aplicación aunque su CSS siga en `styles.css`.
   - PIN reales;
   - IDs reales de planillas;
   - URLs privadas de despliegue.
-- [ ] Al copiar `AppsScript-Code-auth-PROPUESTA.gs` a Apps Script, reemplazar localmente `REEMPLAZAR_POR_TU_ID_ACTUAL` y verificar el mapeo real de la pestaña `Planillas`.
+- [ ] Al copiar `AppsScript-Codigo.gs` a Apps Script, reemplazar localmente `REEMPLAZAR_POR_TU_ID_ACTUAL` y verificar el mapeo real de la pestaña `Planillas`.
 
 ## Estado de los hallazgos originales
 

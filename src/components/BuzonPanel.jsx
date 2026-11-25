@@ -138,8 +138,10 @@ export default function BuzonPanel({ avisos, noLeidos, loaded, error, onClose, o
               <div className="rx-buzon-day">{grupo.etiqueta}</div>
               {grupo.items.map(({ aviso, fecha }) => {
                 const docs = (aviso.documentos || []).join(', ');
+                // Aviso del sistema (sin cliente), p. ej. una cuenta bloqueada.
+                const deSistema = !Number(aviso.fila) || !aviso.anio;
                 const meta = [
-                  aviso.de && `Registró ${aviso.de}`,
+                  aviso.de && (deSistema ? 'Aviso del sistema' : `Registró ${aviso.de}`),
                   fecha && haceCuanto(fecha, ahora),
                   textoVencimiento(aviso.vencimiento),
                 ].filter(Boolean);
@@ -153,14 +155,14 @@ export default function BuzonPanel({ avisos, noLeidos, loaded, error, onClose, o
                     <span className="rx-buzon-dot" aria-hidden="true" />
                     <span className="rx-buzon-body">
                       <span className="rx-buzon-title">
-                        {aviso.cliente} · llegaron papeles
+                        {deSistema ? aviso.cliente : `${aviso.cliente} · llegaron papeles`}
                         {!aviso.leido && <span className="sr-only"> (sin leer)</span>}
                       </span>
                       {(docs || aviso.nota) && (
                         <span className="rx-buzon-docs">
                           {docs && `${docs}.`}
                           {docs && aviso.nota && ' '}
-                          {aviso.nota && `“${aviso.nota}”`}
+                          {aviso.nota && (deSistema ? aviso.nota : `“${aviso.nota}”`)}
                         </span>
                       )}
                       <span className="rx-buzon-meta">{meta.join(' · ')}</span>

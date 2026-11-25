@@ -1,5 +1,10 @@
 /**
- * BACKEND - Control Remoto de Google Sheets
+ * BACKEND - Control Remoto de Google Sheets  (Código.gs del Apps Script)
+ *
+ * Copia genérica del archivo principal de producción: es el mismo código, con
+ * el ID de la planilla reemplazado por un texto de ejemplo. Al pegarlo en el
+ * Apps Script, poner el ID real en ADMIN_SPREADSHEET_ID (o conservar la línea
+ * que ya tenés). Las claves NO están acá: viven en Script Properties.
  *
  * IMPORTANTE:
  * - Reemplazá ADMIN_SPREADSHEET_ID por el ID que ya usa tu implementación.
@@ -30,6 +35,12 @@ const SESSION_TOUCH_INTERVAL_MS = 60 * 1000;
 const MAX_PIN_ATTEMPTS = 5;
 const PIN_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const PIN_LOCK_MS = 15 * 60 * 1000;
+// Bloqueo creciente: si el bloqueo anterior terminó hace menos de 24 h, el
+// siguiente dura más (15 min → 1 h → 24 h, y sigue en 24 h). Con 4 dígitos,
+// probar todos los PIN pasa de semanas a años (5 intentos por día).
+// Un ingreso correcto borra todo el historial de intentos.
+const PIN_LOCK_ESCALATION_MS = [PIN_LOCK_MS, 60 * 60 * 1000, 24 * 60 * 60 * 1000];
+const PIN_LOCK_MEMORY_MS = 24 * 60 * 60 * 1000;
 
 const SESSION_PROPERTY_PREFIX = 'AUTH_SESSION_';
 const ATTEMPT_PROPERTY_PREFIX = 'AUTH_ATTEMPT_';
@@ -473,11 +484,26 @@ function getAttemptPropertyKey(userName) {
   return ATTEMPT_PROPERTY_PREFIX + sha256(canonicalUserName(userName));
 }
 
+// Estado vacío de intentos, conservando los bloqueos recientes (para que el
+// próximo bloqueo dure más). «Reciente» = terminó hace menos de 24 h: se
+// cuenta desde el FIN del bloqueo, así uno de 24 h no se olvida al terminar.
+function emptyAttemptState(previous, now) {
+  const lastLockUntil = Number((previous && (previous.lastLockUntil || previous.lastLockAt)) || 0);
+  const recent = lastLockUntil > 0 && now - lastLockUntil < PIN_LOCK_MEMORY_MS;
+  return {
+    count: 0,
+    firstFailedAt: 0,
+    lockedUntil: 0,
+    locks: recent ? Number(previous.locks || 0) : 0,
+    lastLockUntil: recent ? lastLockUntil : 0
+  };
+}
+
 function readAttemptState(userName, now) {
   const props = PropertiesService.getScriptProperties();
   const key = getAttemptPropertyKey(userName);
   const raw = props.getProperty(key);
-  if (!raw) return { count: 0, firstFailedAt: 0, lockedUntil: 0 };
+  if (!raw) return emptyAttemptState(null, now);
 
   try {
     const state = JSON.parse(raw);
@@ -488,15 +514,25 @@ function readAttemptState(userName, now) {
       !Number(state.firstFailedAt || 0) ||
       now - Number(state.firstFailedAt) > PIN_ATTEMPT_WINDOW_MS
     ) {
-      props.deleteProperty(key);
-      return { count: 0, firstFailedAt: 0, lockedUntil: 0 };
+      // Terminó el bloqueo o la ventana de intentos: se vuelve a contar desde
+      // cero, pero se recuerdan los bloqueos recientes.
+      const fresh = emptyAttemptState(state, now);
+      if (fresh.locks > 0) props.setProperty(key, JSON.stringify(fresh));
+      else props.deleteProperty(key);
+      return fresh;
     }
 
     return state;
   } catch (err) {
     props.deleteProperty(key);
-    return { count: 0, firstFailedAt: 0, lockedUntil: 0 };
+    return emptyAttemptState(null, now);
   }
+}
+
+// Duración del bloqueo número n (1, 2, 3…) dentro de las últimas 24 h.
+function pinLockDurationMs(lockNumber) {
+  const index = Math.min(Math.max(lockNumber, 1), PIN_LOCK_ESCALATION_MS.length) - 1;
+  return PIN_LOCK_ESCALATION_MS[index];
 }
 
 function registerFailedPin(userName) {
@@ -522,20 +558,29 @@ function registerFailedPin(userName) {
     const count = Number(state.count || 0) + 1;
     const firstFailedAt = Number(state.firstFailedAt || 0) || now;
 
+    const locks = Number(state.locks || 0);
+    const lastLockUntil = Number(state.lastLockUntil || 0);
+
     if (count >= MAX_PIN_ATTEMPTS) {
-      const lockedUntil = now + PIN_LOCK_MS;
+      const lockNumber = locks + 1;
+      const lockedUntil = now + pinLockDurationMs(lockNumber);
       props.setProperty(key, JSON.stringify({
         count: count,
         firstFailedAt: firstFailedAt,
-        lockedUntil: lockedUntil
+        lockedUntil: lockedUntil,
+        locks: lockNumber,
+        lastLockUntil: lockedUntil
       }));
-      return { locked: true, lockedUntil: lockedUntil, attemptsRemaining: 0 };
+      // justLocked: quien llama avisa a los administradores (fuera del lock).
+      return { locked: true, justLocked: true, lockNumber: lockNumber, lockedUntil: lockedUntil, attemptsRemaining: 0 };
     }
 
     props.setProperty(key, JSON.stringify({
       count: count,
       firstFailedAt: firstFailedAt,
-      lockedUntil: 0
+      lockedUntil: 0,
+      locks: locks,
+      lastLockUntil: lastLockUntil
     }));
 
     return {
@@ -545,6 +590,44 @@ function registerFailedPin(userName) {
     };
   } finally {
     lock.releaseLock();
+  }
+}
+
+// Aviso de seguridad cuando una cuenta queda bloqueada por PIN: queda en la
+// hoja Historial y, si está el módulo Avisos, en el Buzón de cada
+// SUPERUSUARIO (sin cliente asociado: tocarlo sólo lo marca como leído).
+// Nunca frena el login si algo falla.
+function notifyPinLock(userName, lockNumber, lockedUntil) {
+  try {
+    const user = findAnyUser(userName);
+    const until = Utilities.formatDate(new Date(lockedUntil), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm');
+    const detail = 'Bloqueada hasta ' + until + ' por PIN incorrecto (bloqueo n.º ' + lockNumber + ' en 24 h).';
+    logChange('SISTEMA', 'SEGURIDAD', USERS_SHEET_NAME, user ? user.row : '', 'PIN', '', detail);
+
+    if (typeof ensureAvisosSheet !== 'function' || typeof AVISOS_HEADERS === 'undefined') return;
+    const supers = getAllowedUsers().filter(function (u) { return normalizeRole(u.rol) === 'SUPERUSUARIO'; });
+    if (!supers.length) return;
+    const nota = 'La cuenta «' + (user ? user.nombre : userName) + '» se bloqueó: ' + detail +
+      ' Si no fue esa persona, puede ser un intento de acceso: revisá con ella y, si hace falta, ' +
+      'restablecé su PIN desde Configuración → Usuarios.';
+    const rows = supers.map(function (s) {
+      return [
+        Utilities.getUuid(), new Date().toISOString(), s.nombre, 'Sistema', '', '', '0',
+        'Seguridad: cuenta bloqueada', '', '[]', nota, '', ''
+      ].map(String);
+    });
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) return;
+    try {
+      const sheet = ensureAvisosSheet();
+      const target = sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, AVISOS_HEADERS.length);
+      target.setNumberFormat('@');
+      target.setValues(rows);
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (err) {
+    Logger.log('No se pudo avisar el bloqueo de PIN: ' + err.message);
   }
 }
 
@@ -883,6 +966,7 @@ function handleLogin(body) {
 
   if (!/^\d{4}$/.test(pin) || !verifyUserPin(user, pin)) {
     const failed = registerFailedPin(user.nombre);
+    if (failed.justLocked) notifyPinLock(user.nombre, failed.lockNumber, failed.lockedUntil);
     if (failed.locked) {
       return errorResponse('Demasiados intentos. Acceso bloqueado temporalmente.', 'PIN_LOCKED', {
         lockedUntil: failed.lockedUntil,
@@ -1615,17 +1699,30 @@ function doPost(e) {
     }
   }
 
-  // Módulo Vencimientos IVA (archivo AppsScript-Iva.gs).
-  const ivaResponse = handleIvaAction(action, body, sessionUser, sessionRole);
-  if (ivaResponse) return ivaResponse;
-
   // Módulo Marcaciones (archivo AppsScript-Marcaciones.gs).
   const marcacionesResponse = handleMarcacionesAction(action, body, sessionUser, sessionRole);
   if (marcacionesResponse) return marcacionesResponse;
 
-  // Módulo Avisos / Buzón (archivo AppsScript-Avisos.gs).
+  // Módulo Vencimientos IVA (archivo AppsScript-Iva.gs).
+  const ivaResponse = handleIvaAction(action, body, sessionUser, sessionRole);
+  if (ivaResponse) return ivaResponse;
+
+  // Módulo Recepción y Buzón Personal (archivo AppsScript-RecepcionBuzon.gs), si existe.
+  if (typeof handleRecepcionBuzonAction === 'function') {
+    const recepcionResponse = handleRecepcionBuzonAction(action, body, sessionUser, sessionRole);
+    if (recepcionResponse) return recepcionResponse;
+  }
+
+  // Módulo Avisos / Buzón (archivo AppsScript-Avisos.gs). También deriva las
+  // acciones de Sugerencias, Preferencias, Libros, Comprobantes, CDC, etc.
   const avisosResponse = handleAvisosAction(action, body, sessionUser, sessionRole);
   if (avisosResponse) return avisosResponse;
+
+  // Módulo Lotes CDC (archivo AppsScript-CdcLotes.gs).
+  if (typeof handleCdcAction === 'function') {
+    const cdcResponse = handleCdcAction(action, body, sessionUser, sessionRole);
+    if (cdcResponse) return cdcResponse;
+  }
 
   return errorResponse('Acción desconocida: ' + action, 'UNKNOWN_ACTION');
 }
