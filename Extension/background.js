@@ -38,16 +38,15 @@ const MAX_CASILLAS = 120;
 // Chrome no permite restringir un patrón por puerto; por eso allí se declara
 // localhost y acá se exige el origen completo. Los deploys de vista previa de
 // Vercel (otro subdominio en cada deploy) no se agregan a propósito.
+// Seguridad: SÓLO direcciones en uso. Una dirección vieja que ya no exista en
+// Vercel la podría registrar otra persona y darle órdenes a la extensión
+// (WhatsApp, XML descargados, lotes). Se quitaron en la 2.33:
+// control-total-clientes-iva, sistema-mj (pruebas tiene su extensión aparte)
+// y sistema-mj-blue.
 const ALLOWED_APP_ORIGINS = new Set([
   'http://localhost:3000',
-  // App publicada con la cuenta nueva (Vercel, repo MJBackendPy/Sistema-Mj).
+  // App publicada (Vercel, repo MJBackendPy/Sistema-Mj).
   'https://mjsistema.vercel.app',
-  // App con el módulo XML / KuDE (Jorgeeayala).
-  'https://control-total-clientes-iva.vercel.app',
-  // App de pruebas (mismo ID de extensión que la real).
-  'https://sistema-mj.vercel.app',
-  // App unificada anterior (Vercel, repo Jorgeeayala/Sistema-MJ).
-  'https://sistema-mj-blue.vercel.app',
 ]);
 
 chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {

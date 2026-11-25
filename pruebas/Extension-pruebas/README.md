@@ -26,6 +26,10 @@ Puente exclusivo entre **Control Clientes** y Marangatu. Hace tres cosas:
    pestaña propia y abre el diálogo de impresión: hay que elegir **Guardar como
    PDF**. Los archivos se llaman `{PREFIJO}_{AÑO}_{MES}_{RUC}.pdf`.
 
+## Novedades 2.33
+
+- Seguridad: la extensión sólo acepta pedidos de `http://localhost:3000` y `https://mjsistema.vercel.app`. Se quitaron las direcciones viejas (control-total-clientes-iva, que ya no existía en Vercel, sistema-mj y sistema-mj-blue): una dirección abandonada la puede registrar otra persona y darle órdenes a la extensión.
+
 ## Novedades 2.32
 
 - Modo pestaña única (prueba, apagado por defecto; popup → Herramientas): todo Marangatu en una sola pestaña. window.open hacia Marangatu (módulos «_menu_principal», subpantallas «blank»), enlaces y formularios con target van a la misma pestaña con su _cyp; «Cerrar Ventana» (window.close) vuelve al menú principal; los sitios externos se abren aparte. Basado en el relevamiento: esas pantallas no usan window.opener. Apagarlo y recargar vuelve al comportamiento normal (pestanaUnicaMain.js + pestanaUnicaBg.js).
@@ -247,9 +251,15 @@ La extensión admite mensajes sólo desde estos orígenes exactos:
   `http://localhost/*` porque los patrones de Chrome no aceptan puertos, pero
   el service worker vuelve a validar el origen completo y rechaza cualquier
   otro puerto.
-- `https://control-total-clientes-iva.vercel.app/` y `https://sistema-mj.vercel.app/`.
-- `https://sistema-mj-blue.vercel.app/` (app unificada, desde la 2.17).
-- `https://mjsistema.vercel.app/` (app publicada con la cuenta nueva, desde la 2.22).
+- `https://mjsistema.vercel.app/` (app publicada, desde la 2.22).
+
+Desde la 2.33 no hay otras: las direcciones viejas (control-total-clientes-iva,
+sistema-mj, sistema-mj-blue) se quitaron porque una dirección de Vercel que se
+deja de usar la puede registrar otra persona y, si sigue en esta lista, darle
+órdenes a la extensión. Al cambiar de dirección, agregar la nueva y quitar la
+vieja en `manifest.json` (externally_connectable) y `background.js`
+(ALLOWED_APP_ORIGINS). La extensión de pruebas (pruebas/) tiene su propio ID y
+sus propias direcciones.
 
 Los deploys de vista previa de Vercel (un subdominio distinto en cada deploy)
 quedan afuera a propósito: la extensión sólo funciona desde la dirección de
