@@ -56,7 +56,12 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
   const conDeducible = (x, base) => (deducibleManualRef.current || x.op !== 'compra' || x.tipo === 'recibo'
     ? x
     : { ...x, deducible: deducibleRecordado(base) });
-  const elegirDeducible = (n) => { deducibleManualRef.current = true; set({ deducible: n }); };
+  // Al 30% o 50% el comprobante cuenta sólo para el IVA: se imputa sólo a
+  // IVA (estos clientes no tienen IRE ni IRP). Se puede cambiar a mano.
+  const elegirDeducible = (n) => {
+    deducibleManualRef.current = true;
+    set(n < 100 ? { deducible: n, imputa: { iva: true, ire: false, irp: false } } : { deducible: n });
+  };
 
   // El RUC (con DV) y el nombre salen sólo del padrón de TuRuc: la app no
   // calcula nada por su cuenta.
@@ -551,9 +556,9 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
                 {k.pct < 100 && <strong className="cp-ded-calc">IVA Gs. {gs(k.iva)} → deducible Gs. {gs(k.ivaDeducible)}</strong>}
               </div>
               <small className="cp-ded-ayuda">
-                Sólo para quien presta <b>únicamente</b> servicios personales, sin IRE. <b>30%</b>: alimentos del súper o compra de vehículo.
+                Sólo para quien presta <b>únicamente</b> servicios personales y tiene sólo IVA (<b>sin IRE ni IRP</b>). <b>30%</b>: alimentos del súper o compra de vehículo.
                 {' '}<b>50%</b>: alquiler compartido con la vivienda, luz, agua o teléfono. Un local usado sólo para trabajar va al 100%.
-                La factura se registra completa; el porcentaje recorta el IVA que pasa al 120.
+                Cuenta sólo para el IVA: se imputa sólo a IVA, la factura se registra completa y el porcentaje recorta el IVA que pasa al 120.
               </small>
             </div>
           )}

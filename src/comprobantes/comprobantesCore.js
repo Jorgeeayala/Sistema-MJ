@@ -174,7 +174,8 @@ export const periodoDe = (fecha) => (/^\d{4}-\d{2}/.test(fecha || '') ? fecha.sl
 
 // Montos en guaraníes (los de dólares se pasan con el tipo de cambio).
 // Crédito fiscal deducible (Decreto 8175/2022, art. 19 del Decreto 3107/2019):
-// prestadores de servicios personales SIN IRE (sólo esa actividad) pueden
+// prestadores de servicios personales con sólo IVA, SIN IRE NI IRP (sólo esa
+// actividad) pueden
 // deducir el 30% del IVA crédito de alimentos (súper) y de la compra de
 // vehículos, y el 50% del de alquiler compartido con la vivienda y de luz,
 // agua y teléfono. Sólo en compras (facturas y NC recibidas). La factura se

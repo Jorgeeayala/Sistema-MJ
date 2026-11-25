@@ -62,7 +62,7 @@ original.
 | CAMBIO-28 | Vencimientos IVA: al marcar «Presentado» y volver a la lista, ya no queda «Al cliente» con días de retraso (la recarga pisaba el guardado); también cuenta el «Presentado» de la ficha del cliente; PDF con el estado «Al grupo» | En prueba | No |
 | CAMBIO-29 | Comprobantes → botón «Marangatu»: archivo .zip para importar el registro de comprobantes (RG 90) del mes, con revisión previa; NC con timbrado de la factura asociada; al importar de Marangatu las NC quedan del lado correcto | En prueba | No |
 | CAMBIO-30 | Comprobantes: «Total de la factura» y reparto entre gravado 10%, 5% y exento (todo a una tasa, con el IVA del ticket para súper/farmacia, o a mano con el resto al 10%); no guarda si no cuadra | En prueba | No |
-| CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022); al 120 pasa sólo la parte deducible; se recuerda por proveedor | En prueba | No |
+| CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022), sólo clientes con IVA sin IRE ni IRP; al 120 pasa sólo la parte deducible; al elegirlo se imputa sólo a IVA; se recuerda por proveedor | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -758,4 +758,5 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha:**
   - Cálculo (Node): súper con IVA 750 al 30% → 225. Alquiler de casa al 5% (IVA 100.000) al 50% → 50.000. Una venta nunca toma porcentaje. Un valor inválido vuelve a 100. El saldo de IVA del mes da bien. Al 120 pasan 1.980 al 10% (IVA 180) y 945 al 5% (IVA 45) = 225.
   - Pantalla (Playwright): en ventas no aparece; en una compra nueva viene 100%; se elige 30% → cálculo, guardar → etiqueta en la tabla; otra compra del mismo proveedor viene al 30%; otro proveedor viene al 100%; elegido a mano (50%) no se pisa al volver al proveedor anterior.
+- **Ajuste (pedido del estudio):** la aclaración dice «sólo IVA (sin IRE ni IRP)» y «cuenta sólo para el IVA». Al elegir 30% o 50%, el comprobante queda imputado **sólo a IVA** (se destildan IRE e IRP; se pueden volver a marcar a mano). Probado: compra con IVA + IRP-RSP → al elegir 30% queda sólo IVA.
 
