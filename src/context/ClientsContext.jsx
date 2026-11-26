@@ -41,6 +41,8 @@ import {
   assignClientsSequentially,
   getFieldType,
 } from '../utils';
+import { splitRuc } from '../iva/ivaCore';
+import { initialPeriodo } from '../iva/ivaPeriodo';
 
 // Misma clave que usaba ClientList para cachear el equipo, así los
 // usuarios ya guardados siguen disponibles sin esperar la red.
@@ -326,6 +328,55 @@ export function ClientsProvider({ user, userRole, year, month, children }) {
   periodRef.current = { year, month };
   const hasDataRef = useRef(false);
 
+  // --- Presentados en Vencimientos IVA -----------------------------------
+  // Un cliente cuyo IVA del período figura «Presentado» en Vencimientos IVA
+  // cuenta como presentado en todas las pantallas (Estadísticas, filtros,
+  // lista), igual que en el aviso diario. Antes sólo contaba la columna
+  // Presentado de la planilla y lo marcado en el IVA no sumaba.
+  const periodoIva = useMemo(() => (year && month ? initialPeriodo(year, month) : ''), [year, month]);
+  const periodoIvaRef = useRef(periodoIva);
+  periodoIvaRef.current = periodoIva;
+  const [ivaPresentados, setIvaPresentados] = useState(() => new Set());
+
+  const cargarIvaPresentados = useCallback(() => {
+    const per = periodoIva;
+    if (!per) return;
+    api.iva
+      .load([per])
+      .then((data) => {
+        if (periodoIvaRef.current !== per) return;
+        const docs = (data && data.liq && data.liq[per]) || {};
+        setIvaPresentados(
+          new Set(Object.keys(docs).filter((ruc) => docs[ruc] && docs[ruc].estado === 'pres'))
+        );
+      })
+      .catch(() => {
+        // Sin módulo de IVA o sin conexión: cuenta sólo la planilla.
+      });
+  }, [periodoIva]);
+
+  useEffect(() => {
+    setIvaPresentados(new Set());
+    cargarIvaPresentados();
+  }, [cargarIvaPresentados]);
+
+  // Estado cambiado en Vencimientos IVA (IvaModule): se refleja al instante.
+  useEffect(() => {
+    const alCambiar = (event) => {
+      const { ruc, periodo, estado } = event.detail || {};
+      if (!ruc || periodo !== periodoIvaRef.current) return;
+      setIvaPresentados((prev) => {
+        if ((estado === 'pres') === prev.has(ruc)) return prev;
+        const next = new Set(prev);
+        if (estado === 'pres') next.add(ruc);
+        else next.delete(ruc);
+        return next;
+      });
+    };
+    window.addEventListener('ctc:iva-estado', alCambiar);
+    return () => window.removeEventListener('ctc:iva-estado', alCambiar);
+  }, []);
+
   const applySheetData = useCallback((data) => {
     const nextHeaders = data.headers || [];
     setHeaders((prev) =>
@@ -348,6 +399,8 @@ export function ClientsProvider({ user, userRole, year, month, children }) {
       if (firstLoad) setLoading(true);
       else setRefreshing(true);
       setError('');
+      // «Actualizar» también trae lo que otros marcaron en el IVA.
+      if (force) cargarIvaPresentados();
       try {
         const data = await api.readClients(year, month, force);
         if (periodRef.current.year !== year || periodRef.current.month !== month) return;
@@ -362,7 +415,7 @@ export function ClientsProvider({ user, userRole, year, month, children }) {
         }
       }
     },
-    [year, month, applySheetData]
+    [year, month, applySheetData, cargarIvaPresentados]
   );
 
   // Cuando la recarga en segundo plano de api.js trae datos nuevos, se
@@ -541,7 +594,7 @@ export function ClientsProvider({ user, userRole, year, month, children }) {
   // que al desmarcar Presentado el ícono seguía en verde: la columna quedaba
   // en "NO" pero el sello seguía cargado y ganaba la disyunción. Ahora, si
   // existe una columna de estado propia, el sello no se consulta.
-  const isRowPresentado = useCallback(
+  const isRowPresentadoPlanilla = useCallback(
     (row) => {
       // Sin columna de estado real: lo único que indica que la fila ya se
       // presentó es el sello de usuario.
@@ -567,6 +620,16 @@ export function ClientsProvider({ user, userRole, year, month, children }) {
       return isAffirmativeValue(val);
     },
     [primaryStatusHeader, presentadoPorCol]
+  );
+
+  // Presentado en la planilla o con el IVA del período en «Presentado».
+  const isRowPresentado = useCallback(
+    (row) => {
+      if (isRowPresentadoPlanilla(row)) return true;
+      if (!rucKey || !ivaPresentados.size) return false;
+      return ivaPresentados.has(splitRuc(row[rucKey]).ruc);
+    },
+    [isRowPresentadoPlanilla, rucKey, ivaPresentados]
   );
 
   // Aplica los filtros compartidos a cualquier lista de filas. Cada
@@ -821,6 +884,7 @@ export function ClientsProvider({ user, userRole, year, month, children }) {
       primaryStatusHeader,
       getVencimientoDay,
       isRowPresentado,
+      isRowPresentadoPlanilla,
       setQuery,
       setSelectedVencimiento,
       setSelectedStatus,
@@ -867,6 +931,7 @@ export function ClientsProvider({ user, userRole, year, month, children }) {
       primaryStatusHeader,
       getVencimientoDay,
       isRowPresentado,
+      isRowPresentadoPlanilla,
       clearFilters,
       applyLocalUpdates,
       applyBulkUpdates,

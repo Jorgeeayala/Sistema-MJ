@@ -55,7 +55,7 @@ function liqKey(ruc, periodo) {
 // initialRuc: cliente a abrir directamente (acceso desde su detalle). El
 // módulo se monta de nuevo cada vez que se entra a la pestaña.
 export default function IvaModule({ withDesktopSidebar = false, initialRuc = null }) {
-  const { year, month, headers, nameKey, rucKey, encargadoCol, userRole, isRowPresentado } = useClientsMeta();
+  const { year, month, headers, nameKey, rucKey, encargadoCol, userRole, isRowPresentadoPlanilla } = useClientsMeta();
   const { assignedRows, loading: rowsLoading } = useClientsData();
   const canEditConfig = userRole === 'ADMINISTRADOR' || userRole === 'SUPERUSUARIO';
 
@@ -115,7 +115,8 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
         // planilla). Cuenta igual que el estado Presentado del IVA, como en
         // el aviso diario: antes la lista lo ignoraba y seguía mostrando
         // «Al cliente» y días de retraso.
-        presentadoPlanilla: Boolean(isRowPresentado && isRowPresentado(row)),
+        // Sólo la planilla: el estado propio del IVA ya está en la liquidación.
+        presentadoPlanilla: Boolean(isRowPresentadoPlanilla && isRowPresentadoPlanilla(row)),
         // Login de Marangatu (RUC tal cual la planilla + Clave MH), igual
         // que el botón de la lista de clientes. Sólo en memoria.
         marangatu: rucKey && claveKey && String(row[claveKey] ?? '').trim()
@@ -123,7 +124,7 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
           : null,
       };
     });
-  }, [assignedRows, headers, nameKey, rucKey, encargadoCol, extras, isRowPresentado]);
+  }, [assignedRows, headers, nameKey, rucKey, encargadoCol, extras, isRowPresentadoPlanilla]);
 
   // Para abrir el editor por RUC: la primera fila con ese RUC.
   const clientes = useMemo(() => {
@@ -245,6 +246,10 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
   const handleDocSaved = useCallback((ruc, per, doc, guardado) => {
     const k = liqKey(ruc, per);
     setLiq((prev) => ({ ...prev, [k]: doc }));
+    // Estadísticas y la lista de Clientes cuentan el «Presentado» del IVA.
+    try {
+      window.dispatchEvent(new CustomEvent('ctc:iva-estado', { detail: { ruc, periodo: per, estado: doc.estado || 'pend' } }));
+    } catch { /* opcional */ }
     if (guardado) {
       guardandoRef.current.set(k, guardado);
       guardado.finally(() => {
@@ -277,7 +282,13 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
 
   const screenClass = `real-exec-screen iva-root ${withDesktopSidebar ? 'has-desktop-sidebar' : ''}`;
   const editCliente = editRuc ? clientes[editRuc] : null;
-  const editing = view === 'editor' && Boolean(editCliente);
+  // El editor se abre recién cuando llegaron las liquidaciones del período.
+  // Antes, entrando desde la ficha del cliente, se abría antes de tiempo con
+  // una liquidación en blanco («Pendiente», saldos en 0) y cualquier cambio
+  // la guardaba encima de la real.
+  const periodoListo = loaded.periodo === periodo && !loaded.error;
+  const editing = view === 'editor' && Boolean(editCliente) && periodoListo;
+  const esperandoLiq = view === 'editor' && Boolean(editCliente) && !periodoListo && !loaded.error;
   // Se pidió abrir un cliente cuyo RUC no aparece en la planilla del mes.
   const missingClient = view === 'editor' && editRuc && !editCliente && !rowsLoading;
 
@@ -324,6 +335,8 @@ export default function IvaModule({ withDesktopSidebar = false, initialRuc = nul
             toast={toast}
           />
         </Suspense>
+      ) : esperandoLiq ? (
+        <div className="iva-empty">Cargando liquidación…</div>
       ) : view === 'ajustes' ? (
         <AjustesView
           // Los campos se inicializan con la configuración: si llega o cambia

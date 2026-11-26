@@ -586,6 +586,7 @@ const ExecutiveDashboard = forwardRef(function ExecutiveDashboard(
     clearFilters,
     applySharedFilters,
     isRowPresentado,
+    isRowPresentadoPlanilla,
     savingRowSet,
     saveRowUpdatesInBackground,
   } = useClients();
@@ -671,8 +672,10 @@ const ExecutiveDashboard = forwardRef(function ExecutiveDashboard(
   );
 
   const handleTogglePresented = useCallback(
-    (row, isActive) => toggleStatus(row, presentadoCol, presentadoPorCol, isActive),
-    [toggleStatus, presentadoCol, presentadoPorCol]
+    // Alterna la columna de la planilla según lo que dice ella: una fila que
+    // cuenta como presentada sólo por el IVA no se escribe «NO» al tocarla.
+    (row) => toggleStatus(row, presentadoCol, presentadoPorCol, isRowPresentadoPlanilla(row)),
+    [toggleStatus, presentadoCol, presentadoPorCol, isRowPresentadoPlanilla]
   );
 
   const handleToggleArchived = useCallback(
