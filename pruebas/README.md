@@ -64,6 +64,7 @@ original.
 | CAMBIO-30 | Comprobantes: «Total de la factura» y reparto entre gravado 10%, 5% y exento (todo a una tasa, con el IVA del ticket para súper/farmacia, o a mano con el resto al 10%); no guarda si no cuadra | En prueba | No |
 | CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022), sólo clientes con IVA sin IRE ni IRP; al 120 pasa sólo la parte deducible; al elegirlo se imputa sólo a IVA; se recuerda por proveedor | En prueba | No |
 | CAMBIO-32 | Carga a mano en Comprobantes → el cuadro del IVA del cliente y mes se crea o actualiza solo (aviso si está presentado o tocado a mano); el 30%/50% se aplica a la gravada del 10% y 5%; sólo cuenta lo imputado a IVA | En prueba | No |
+| CAMBIO-33 | Vencimientos IVA: el editor espera las liquidaciones antes de abrirse (entrando desde la ficha del cliente arrancaba en blanco, «Pendiente», y podía pisar lo guardado); el «Presentado» del IVA cuenta en Estadísticas y Clientes | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -780,4 +781,20 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   2. Súper al 30% → actualizado; al cuadro pasan 1.980 (10%), 945 (5%) y 250 (exento).
   3. Compra sólo IRP → no se toca el IVA y no aparece el bloque deducible.
   4. Con el IVA marcado Presentado → aviso con crédito 1.134 → 2.043; al aceptar se actualiza y sigue Presentado.
+
+### CAMBIO-33 · «Presentado» del IVA que volvía a Pendiente y no sumaba en Estadísticas
+
+- **Síntoma:** se marcaba «Presentado» en Vencimientos IVA y, al volver a entrar, el cliente aparecía «Pendiente». Además, Estadísticas no lo contaba como presentado.
+- **Causa 1 (vuelta a Pendiente):** entrando desde la ficha del cliente (botón de la liquidación IVA), el editor se abría **antes** de que llegaran las liquidaciones del servidor. Arrancaba con una liquidación en blanco: «Pendiente», sin montos y con los saldos del mes anterior en 0. Si se tocaba algo, esa liquidación vacía se guardaba encima de la real.
+- **Arreglo 1** (`IvaModule.jsx`): el editor espera a que lleguen las liquidaciones del período («Cargando liquidación…») y recién ahí se abre, con lo guardado.
+- **Causa 2 (Estadísticas):** Estadísticas y la lista de Clientes sólo miraban la columna «Presentado» de la planilla. El estado del IVA no contaba.
+- **Arreglo 2** (`ClientsContext.jsx`):
+  - Un cliente cuenta como presentado si lo dice la planilla **o** si su IVA del período está en «Presentado», igual que en el aviso diario.
+  - El cambio hecho en el IVA se refleja al instante. Lo que marcan otros usuarios aparece al entrar a la hoja o con «Actualizar».
+  - El botón de Presentado de la lista sigue escribiendo sólo la columna de la planilla.
+- **Prueba hecha** (backend simulado con las columnas de la planilla del estudio, 1,5 s de demora):
+  - Antes: Presentado guardado → ficha del cliente → IVA → el editor mostraba «Pendiente». Estadísticas: 0 presentados.
+  - Después:
+    - Desde la ficha, «Cargando liquidación…» y luego «Presentado».
+    - Estadísticas: 1 presentado. Al pasar a Pendiente baja a 0 al instante; al volver a Presentado y recargar la página sigue en 1.
 
