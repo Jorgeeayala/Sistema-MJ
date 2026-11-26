@@ -243,7 +243,7 @@
   .cp-span2 {
     grid-column: 1 / -1;
   }
-  .cp-seg:not(.cp-seg-3):not(.cp-seg-5) button {
+  .cp-seg:not(.cp-seg-3):not(.cp-seg-5):not(.cp-seg-ded) button {
     font-size: 0;
   }
   .cp-seg-corto {
@@ -912,3 +912,13 @@
   .cp-reparto-iva { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cp-reparto-ayuda { grid-column: 1 / -1; }
 }
+
+/* Crédito fiscal deducible (CAMBIO-31) */
+.cp-deducible { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--rx-line); border-radius: 12px; }
+.cp-deducible-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.cp-deducible-fila > span { font-size: var(--rx-fs-xs, 13px); font-weight: 700; color: var(--rx-ink); }
+.cp-seg-ded { grid-template-columns: repeat(3, 64px); }
+.cp-seg-ded button { min-height: 32px; }
+.cp-ded-calc { font-size: var(--rx-fs-xs, 13px); color: var(--rx-brand-dark, var(--rx-ink)); }
+.cp-ded-ayuda { color: var(--rx-muted); font-size: var(--rx-fs-2xs, 12px); line-height: 1.4; }
+.cp-tag.is-ded { background: #fff4d6; color: #7a5200; }

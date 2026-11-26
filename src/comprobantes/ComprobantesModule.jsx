@@ -10,6 +10,7 @@ import FormComprobante from './FormComprobante';
 import LeerDocumentos from './LeerDocumentos';
 import ExportarRg90 from './ExportarRg90';
 import AvisoCambioIva from '../iva/AvisoCambioIva';
+import { sincronizarTrasCambio } from '../iva/sincronizarIva';
 import { EMISORES, FORMAS_PAGO, IMPUESTOS, TIPOS, calcular, comprobanteVacio, esRecibo, normalizar, periodoDe, reciboEmitido, totales } from './comprobantesCore.js';
 import { descargarReciboPdf } from './reciboPdf';
 import '../libros/libros.css';
@@ -34,7 +35,8 @@ function recordarContraparte(ruc, c) {
   if (!c.ruc || !c.nombre) return;
   try {
     const lista = leerContrapartes(ruc).filter((x) => x.ruc !== c.ruc);
-    lista.unshift({ ruc: c.ruc, nombre: c.nombre });
+    // En compras se recuerda también el % de crédito deducible del proveedor.
+    lista.unshift(c.op === 'compra' && c.tipo !== 'recibo' ? { ruc: c.ruc, nombre: c.nombre, deducible: Number(c.deducible) || 100 } : { ruc: c.ruc, nombre: c.nombre });
     localStorage.setItem(CONTRAPARTES_KEY + ruc, JSON.stringify(lista.slice(0, 400)));
   } catch { /* opcional */ }
 }
@@ -114,7 +116,11 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
 
   const contrapartes = useMemo(() => {
     const vistas = new Map();
-    lista.forEach((c) => { if (c.ruc && c.nombre && !vistas.has(c.ruc)) vistas.set(c.ruc, { ruc: c.ruc, nombre: c.nombre }); });
+    // Lo más reciente primero: el % deducible que vale es el último usado.
+    [...lista].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || ''))).forEach((c) => {
+      if (!c.ruc || !c.nombre || vistas.has(c.ruc)) return;
+      vistas.set(c.ruc, c.op === 'compra' && c.tipo !== 'recibo' ? { ruc: c.ruc, nombre: c.nombre, deducible: Number(c.deducible) || 100 } : { ruc: c.ruc, nombre: c.nombre });
+    });
     if (ruc) leerContrapartes(ruc).forEach((x) => { if (!vistas.has(x.ruc)) vistas.set(x.ruc, x); });
     return [...vistas.values()];
     // contrapartesVer: refresca después de guardar (localStorage).
@@ -176,12 +182,32 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
     }
   };
 
+  // Carga a mano → el cuadro del IVA del cliente en ese mes queda igual al
+  // registro (sólo comprobantes imputados a IVA). Si el IVA ya estaba
+  // presentado o tocado a mano, se pregunta con el aviso de siempre.
+  const actualizarIva = (periodos, listaAnterior) => {
+    if (!cliente) return;
+    const cli = { ruc: cliente.ruc, dv: cliente.dv, nombre: cliente.nombre };
+    [...new Set(periodos.filter(Boolean))].forEach((p) => {
+      sincronizarTrasCambio(cli, p, p === periodo ? listaAnterior : null)
+        .then((r) => {
+          if (r.accion === 'creado') mostrarAviso(`IVA de ${perTexto(p)} creado con los comprobantes`);
+          else if (r.accion === 'actualizado') mostrarAviso(`IVA de ${perTexto(p)} actualizado`);
+          else if (r.accion === 'decidir') setAvisoIva((xs) => [...(xs || []).filter((x) => x.periodo !== p), { cliente: cli, periodo: p }]);
+        })
+        .catch(() => mostrarAviso(`No se pudo actualizar el IVA de ${perTexto(p)}: abrilo y tocá «Traer al formulario».`));
+    });
+  };
+  const tocaIva = (x) => x && !esRecibo(x) && x.imputa && x.imputa.iva;
+
   const guardar = async (c, otro, conPdf = false) => {
     setGuardando(true);
     setErrorForm('');
     try {
       if (esRecibo(c) && c.emisor === 'cliente') recordarEmisor(ruc, c.emisorDatos || {});
       const limpio = normalizar(esRecibo(c) && reciboEmitido(c) ? { ...c, emisorDatos: datosEmisor(c) } : c); // a los nuevos les pone un id
+      const listaAnterior = reg.lista;
+      const previo = c.id ? reg.lista.find((x) => x.id === c.id) : null;
       const r = await api.comprobantes.guardar({ ruc, cliente: cliente ? cliente.nombre : '', comprobante: limpio, periodoAnterior: form.periodoAnterior });
       recordarContraparte(ruc, limpio);
       setContrapartesVer((v) => v + 1);
@@ -198,6 +224,7 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
       const que = esRecibo(c) ? `Recibo${r.comprobante.numero ? ' N° ' + r.comprobante.numero : ''}` : 'Comprobante';
       mostrarAviso(destino === periodo ? `${que} ${c.id ? 'actualizado' : 'guardado'}` : `Guardado en ${perTexto(destino)}`);
       if (conPdf) imprimir(r.comprobante);
+      if (tocaIva(limpio) || tocaIva(previo)) actualizarIva([destino, form.periodoAnterior || (previo && periodoDe(previo.fecha))], listaAnterior);
       if (otro) {
         setForm({
           key: `n${++formSeq.current}`,
@@ -219,8 +246,10 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
   const eliminar = async (c) => {
     setBorrar({ id: c.id, estado: 'borrando' });
     try {
+      const listaAnterior = reg.lista;
       await api.comprobantes.eliminar(ruc, periodoDe(c.fecha) || periodo, c.id);
       setReg((s) => ({ ...s, lista: s.lista.filter((x) => x.id !== c.id) }));
+      if (tocaIva(c)) actualizarIva([periodoDe(c.fecha) || periodo], listaAnterior);
       cargarIndice();
       mostrarAviso('Comprobante eliminado');
       setBorrar(null);
@@ -233,17 +262,18 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
   const descargar = async () => {
     const XLSX = await import('xlsx');
     const cab = ['Operación', 'Tipo', 'Fecha', 'Número', 'Timbrado', 'Condición', 'RUC', 'Nombre', 'Moneda', 'Cambio',
-      'Gravado 10%', 'IVA 10%', 'Gravado 5%', 'IVA 5%', 'Exento', 'Total Gs.', 'Imputa IVA', 'Imputa IRE', 'Imputa IRP', 'Comprobante asociado', 'Concepto / nota', 'Forma de pago'];
+      'Gravado 10%', 'IVA 10%', 'Gravado 5%', 'IVA 5%', 'Exento', 'Total Gs.', 'Imputa IVA', 'Imputa IRE', 'Imputa IRP', 'Comprobante asociado', 'Concepto / nota', 'Forma de pago', '% crédito deducible', 'Gravado 10% deducible', 'Gravado 5% deducible', 'IVA deducible'];
     const filas = visibles.map((c) => {
       const k = calcular(c);
       const s = c.tipo === 'nc' ? -1 : 1;
       if (esRecibo(c)) {
         return [EMISORES[c.emisor] || 'Recibo', TIPOS.recibo, fechaCorta(c.fecha), c.numero, '', '', c.ruc, c.nombre, c.moneda, c.moneda === 'USD' ? c.cambio : '',
-          '', '', '', '', '', k.total, '', '', '', c.facturas || '', [c.concepto, c.nota].filter(Boolean).join(' · '), [FORMAS_PAGO[c.formaPago], c.detallePago].filter(Boolean).join(' - ')];
+          '', '', '', '', '', k.total, '', '', '', c.facturas || '', [c.concepto, c.nota].filter(Boolean).join(' · '), [FORMAS_PAGO[c.formaPago], c.detallePago].filter(Boolean).join(' - '), '', '', '', ''];
       }
       return [c.op === 'compra' ? 'Compra' : 'Venta', TIPOS[c.tipo], fechaCorta(c.fecha), c.numero, c.timbrado, c.condicion === 'credito' ? 'Crédito' : 'Contado',
         c.ruc, c.nombre, c.moneda, c.moneda === 'USD' ? c.cambio : '', s * k.g10, s * k.iva10, s * k.g5, s * k.iva5, s * k.ex, s * k.total,
-        c.imputa.iva ? 'S' : 'N', c.imputa.ire ? 'S' : 'N', c.imputa.irp ? 'S' : 'N', c.asociado || '', c.nota || '', ''];
+        c.imputa.iva ? 'S' : 'N', c.imputa.ire ? 'S' : 'N', c.imputa.irp ? 'S' : 'N', c.asociado || '', c.nota || '', '',
+        c.op === 'compra' ? k.pct : '', c.op === 'compra' ? s * k.g10Ded : '', c.op === 'compra' ? s * k.g5Ded : '', c.op === 'compra' ? s * k.ivaDeducible : ''];
     });
     const ws = XLSX.utils.aoa_to_sheet([[`Registro de comprobantes · ${cliente ? cliente.nombre : ruc} · ${perTexto(periodo)}`], [], cab, ...filas]);
     const wb = XLSX.utils.book_new();
@@ -401,6 +431,7 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
                             <td data-l="Imputa" className={esRecibo(c) ? 'cp-vacio' : ''}>
                               {Object.keys(IMPUESTOS).filter((x) => c.imputa && c.imputa[x]).map((x) => <span key={x} className="cp-tag">{IMPUESTOS[x]}</span>)}
                               {!esRecibo(c) && !(c.imputa && (c.imputa.iva || c.imputa.ire || c.imputa.irp)) && <span className="cp-tag is-no">No imputa</span>}
+                              {k.pct < 100 && <span className="cp-tag is-ded" title={`Crédito fiscal deducible: ${k.pct}% de la gravada (IVA deducible Gs. ${gs(k.ivaDeducible)})`}>{k.pct}% créd.</span>}
                             </td>
                             <td className="cp-acciones">
                               {borrar && borrar.id === c.id ? (

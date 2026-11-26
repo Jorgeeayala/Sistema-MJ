@@ -62,6 +62,8 @@ original.
 | CAMBIO-28 | Vencimientos IVA: al marcar «Presentado» y volver a la lista, ya no queda «Al cliente» con días de retraso (la recarga pisaba el guardado); también cuenta el «Presentado» de la ficha del cliente; PDF con el estado «Al grupo» | En prueba | No |
 | CAMBIO-29 | Comprobantes → botón «Marangatu»: archivo .zip para importar el registro de comprobantes (RG 90) del mes, con revisión previa; NC con timbrado de la factura asociada; al importar de Marangatu las NC quedan del lado correcto | En prueba | No |
 | CAMBIO-30 | Comprobantes: «Total de la factura» y reparto entre gravado 10%, 5% y exento (todo a una tasa, con el IVA del ticket para súper/farmacia, o a mano con el resto al 10%); no guarda si no cuadra | En prueba | No |
+| CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022), sólo clientes con IVA sin IRE ni IRP; al 120 pasa sólo la parte deducible; al elegirlo se imputa sólo a IVA; se recuerda por proveedor | En prueba | No |
+| CAMBIO-32 | Carga a mano en Comprobantes → el cuadro del IVA del cliente y mes se crea o actualiza solo (aviso si está presentado o tocado a mano); el 30%/50% se aplica a la gravada del 10% y 5%; sólo cuenta lo imputado a IVA | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -735,4 +737,47 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha:**
   - Función (Node): 10.000 todo 10%, 5% y exento. Ticket con IVA 600 / 150 → 6.600 / 3.150 / 250. Ticket con redondeo (9.980, IVA 545 / 190) → 5.990 / 3.990 / 0. Resto al 10%. Montos en USD.
   - Pantalla (Playwright): total 10.000 → Todo 10% → Todo 5% → IVA del ticket → 5% a mano (el 10% se recalcula a 7.650) → 10% a mano (aviso «Faltan Gs. 2.650», no guarda) → vuelve a cuadrar y guarda → al editar, total 10.000 y «A mano». Vista de celular (390 px) revisada.
+
+### CAMBIO-31 · Crédito fiscal deducible al 30% y al 50%
+
+- **Norma:** Decreto 8175/2022 (modifica el art. 19 del Decreto 3107/2019).
+  - Alcanza a los prestadores de servicios personales y profesionales que tienen **únicamente** esa actividad, sin IRE simple ni general.
+  - Alimentos (súper) y compra de vehículos: hasta el 30% del IVA crédito.
+  - Alquiler de inmueble compartido con la vivienda y servicios básicos (luz, agua, teléfono): 50%.
+  - Un local usado sólo para trabajar se deduce entero.
+- **En el formulario** (sólo compras, facturas y NC):
+  - Casilla «Crédito fiscal deducible» con 100% (por defecto), 50% y 30%, una ayuda corta y el cálculo («IVA Gs. 750 → deducible Gs. 225»).
+  - Se ve en todas las compras, sin marcar clientes (lo pidió el estudio).
+- **Se recuerda por proveedor:** al cargar otra compra del mismo RUC viene con el último porcentaje usado. Elegirlo a mano manda.
+- **Qué cambia y qué no:**
+  - La factura se registra **completa**: montos, total, tabla y archivo para Marangatu (RG 90) no cambian.
+  - Al pasar al **120** sólo entra la parte deducible de la gravada (30% o 50%), con la etiqueta «30% deducible · proveedor». El exento no cambia.
+  - El saldo de IVA del mes usa el IVA deducible.
+  - En la tabla aparece la etiqueta «30% créd.».
+  - El Excel suma dos columnas: «% crédito deducible» e «IVA deducible».
+- Se guarda en el campo `deducible` (100/50/30). **Hay que actualizar `AppsScript-Comprobantes.gs`**; sin eso vuelve a 100% al guardar.
+- **Prueba hecha:**
+  - Cálculo (Node): súper con IVA 750 al 30% → 225. Alquiler de casa al 5% (IVA 100.000) al 50% → 50.000. Una venta nunca toma porcentaje. Un valor inválido vuelve a 100. El saldo de IVA del mes da bien. Al 120 pasan 1.980 al 10% (IVA 180) y 945 al 5% (IVA 45) = 225.
+  - Pantalla (Playwright): en ventas no aparece; en una compra nueva viene 100%; se elige 30% → cálculo, guardar → etiqueta en la tabla; otra compra del mismo proveedor viene al 30%; otro proveedor viene al 100%; elegido a mano (50%) no se pisa al volver al proveedor anterior.
+- **Ajuste (pedido del estudio):** la aclaración dice «sólo IVA (sin IRE ni IRP)» y «cuenta sólo para el IVA». Al elegir 30% o 50%, el comprobante queda imputado **sólo a IVA** (se destildan IRE e IRP; se pueden volver a marcar a mano). Probado: compra con IVA + IRP-RSP → al elegir 30% queda sólo IVA.
+
+### CAMBIO-32 · El IVA del cliente se arma solo al cargar comprobantes a mano
+
+- **Pedido:** cargar todo desde Comprobantes y que quede registrado en el cuadro del IVA del cliente de ese mes, sólo con lo imputado a IVA. Lo imputado sólo a IRP no lo afecta; para eso habrá otra sección.
+- **Al guardar o borrar a mano** un comprobante imputado a IVA (o que lo estaba antes del cambio), `sincronizarTrasCambio` en `sincronizarIva.js`:
+  - **Sin IVA ese mes** → lo crea con los comprobantes del registro (aviso «IVA de … creado con los comprobantes»).
+  - **IVA igual al registro antes del cambio**, sin resultado manual y sin presentar → lo actualiza solo (aviso «IVA de … actualizado»).
+  - **Presentado, con resultado manual o con montos tocados a mano** en el cuadro → aparece el aviso de siempre: «Ahora» y «Con el registro», para aceptar o rechazar. No se pisa en silencio.
+  - Si el comprobante cambia de mes, se revisan los dos meses.
+  - Si falla, avisa que se puede usar «Traer al formulario».
+- Sólo cuentan los comprobantes **imputados a IVA**. Si se imputa sólo a IRP o IRE, el IVA no se toca y no aparece el bloque de crédito deducible.
+- **30% / 50% sobre la gravada:**
+  - El porcentaje se aplica a la gravada del 10% y del 5%. El formulario muestra «Gravado 10% Gs. 6.600 → 1.980 · Gravado 5% Gs. 3.150 → 945 · IVA deducible Gs. 225».
+  - Al cuadro del IVA pasa esa gravada recortada.
+  - El Excel suma «Gravado 10% deducible» y «Gravado 5% deducible».
+- **Prueba hecha** (Playwright, backend simulado):
+  1. Primera compra imputada a IVA → IVA de octubre creado.
+  2. Súper al 30% → actualizado; al cuadro pasan 1.980 (10%), 945 (5%) y 250 (exento).
+  3. Compra sólo IRP → no se toca el IVA y no aparece el bloque deducible.
+  4. Con el IVA marcado Presentado → aviso con crédito 1.134 → 2.043; al aceptar se actualiza y sigue Presentado.
 

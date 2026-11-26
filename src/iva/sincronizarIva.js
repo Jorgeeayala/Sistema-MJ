@@ -45,3 +45,54 @@ export async function compararIva(cliente, periodo) {
     },
   };
 }
+
+// Después de guardar o borrar un comprobante A MANO en el registro: deja el
+// cuadro del IVA del cliente y mes igual al registro (sólo cuentan los
+// comprobantes imputados a IVA).
+//  · Sin IVA cargado ese mes → se crea con los comprobantes.
+//  · Con IVA que venía igual al registro (antes del cambio), sin tocar a mano
+//    y sin presentar → se actualiza solo.
+//  · Presentado, modificado a mano o distinto del registro → 'decidir': se
+//    muestra el aviso para aceptar o rechazar (no se pisa en silencio).
+// listaAnterior = comprobantes del mes antes del cambio (null si no se sabe).
+// Devuelve { accion: 'creado' | 'actualizado' | 'igual' | 'decidir' | 'nada' }.
+export async function sincronizarTrasCambio(cliente, periodo, listaAnterior) {
+  const [doc, registro, config] = await Promise.all([
+    api.iva.getDoc(periodo, cliente.ruc),
+    api.comprobantes.leer(cliente.ruc, periodo),
+    getIvaConfig(),
+  ]);
+  const ctx = { config: config || {}, cliente, periodo };
+  const { listas, usados } = aListasIva((registro && registro.comprobantes) || []);
+  const guardar = async (draft) => {
+    const data = { ...cleanDraft(draft), clienteId: cliente.ruc, periodo, actualizado: Date.now() };
+    await api.iva.saveDoc(periodo, cliente.ruc, data, resumenHoja(ctx, draft));
+    try { window.dispatchEvent(new CustomEvent('ctc:iva-actualizado', { detail: { ruc: cliente.ruc, periodo } })); } catch { /* opcional */ }
+  };
+  if (!doc) {
+    if (!usados.length) return { accion: 'nada' };
+    const nuevo = normDraft({});
+    LISTS.forEach((L) => { nuevo[L.k] = listas[L.k] || []; });
+    normDraft(nuevo);
+    await guardar(nuevo);
+    return { accion: 'creado' };
+  }
+  const actual = normDraft({ ...doc });
+  const nuevo = normDraft({ ...doc });
+  LISTS.forEach((L) => { nuevo[L.k] = listas[L.k] || []; });
+  normDraft(nuevo);
+  if (firmaListas(actual) === firmaListas(nuevo)) return { accion: 'igual' };
+  let enSincronia = false;
+  if (Array.isArray(listaAnterior)) {
+    const previo = normDraft({ ...doc });
+    const ant = aListasIva(listaAnterior).listas;
+    LISTS.forEach((L) => { previo[L.k] = ant[L.k] || []; });
+    normDraft(previo);
+    enSincronia = firmaListas(actual) === firmaListas(previo);
+  }
+  if (enSincronia && !actual.manual && (actual.estado || 'pend') !== 'pres') {
+    await guardar(nuevo);
+    return { accion: 'actualizado' };
+  }
+  return { accion: 'decidir' };
+}

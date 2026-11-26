@@ -140,6 +140,9 @@ function cpNormalizar_(c, usuario) {
   out.asociado = tipo === 'nc' ? cpTexto_(c.asociado, 40) : '';
   // Timbrado de la factura que corrige la NC (lo pide el archivo RG 90).
   out.timbradoAsociado = tipo === 'nc' ? cpTexto_(c.timbradoAsociado, 20).replace(/\D/g, '').slice(0, 8) : '';
+  // Crédito fiscal deducible en compras (Decreto 8175/2022): 100, 50 o 30.
+  const ded = Number(c.deducible);
+  out.deducible = out.op === 'compra' && (ded === 30 || ded === 50) ? ded : 100;
   return out;
 }
 
