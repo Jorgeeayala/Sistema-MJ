@@ -73,3 +73,37 @@
   .irp-tabs { grid-template-columns: 1fr; }
   .irp-val { width: 120px; }
 }
+
+/* Casillas que se cargan a mano: mismo estilo que el resto de la app
+   (fondo suave del tema, sin el recuadro blanco del navegador). */
+.irp-tabla input,
+.irp-mini {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 170px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rx-line);
+  border-radius: 8px;
+  background: var(--rx-soft);
+  color: var(--rx-ink);
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.irp-tabla input::placeholder,
+.irp-mini::placeholder { color: var(--rx-muted); font-weight: 400; opacity: 0.7; }
+.irp-tabla input:hover,
+.irp-mini:hover { border-color: var(--rx-line-strong, var(--rx-line)); }
+.irp-tabla input:focus,
+.irp-mini:focus {
+  outline: none;
+  background: var(--rx-surface);
+  border-color: var(--rx-brand, #2563eb);
+  box-shadow: 0 0 0 3px var(--rx-brand-soft, rgba(37, 99, 235, 0.18));
+}
+.irp-val .cp-monto { margin-left: auto; display: block; }
+.irp-mini { width: 130px; min-height: 28px; font-weight: 600; }
+.irp-manual .irp-cas::after { content: '✎'; margin-left: 4px; font-size: 10px; color: var(--rx-muted); }

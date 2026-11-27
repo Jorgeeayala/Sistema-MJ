@@ -855,4 +855,5 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - El archivo anual para Marangatu (registro 956: ingresos y egresos).
   - Vencimientos del IRP en el aviso diario.
   - PDF del formulario.
+- **Ajuste visual:** las casillas que se cargan a mano (40, 41, 42, 49, 34, 36, 102 y los ajustes) ya no aparecen como recuadros blancos del navegador. Usan el fondo suave del tema (claro u oscuro), el «0» en gris y un borde de color al escribir. El número de la casilla lleva un ✎ para indicar que se carga a mano. Revisado en tema oscuro.
 
