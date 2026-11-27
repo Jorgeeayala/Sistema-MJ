@@ -53,9 +53,10 @@ export default function ExportarRg90({ lista, cliente, periodo, onCorregir, onCe
             <div className="lb-tarjeta"><span>En Compras</span><strong>{r.compras}</strong><small>facturas recibidas y NC emitidas</small></div>
             <div className={`lb-tarjeta ${r.conErrores.length ? 'is-alerta' : ''}`}><span>Para corregir</span><strong>{r.conErrores.length}</strong><small>quedan fuera del archivo</small></div>
           </div>
-          {(r.recibos > 0 || r.fueraDeMes.length > 0) && (
+          {(r.recibos > 0 || r.fueraDeMes.length > 0 || r.ingresosEgresos > 0) && (
             <p className="cp-rg90-nota">
               {r.recibos > 0 && <>No van al archivo {r.recibos} recibo{r.recibos === 1 ? '' : 's'} de dinero (no se registran en la RG 90). </>}
+              {r.ingresosEgresos > 0 && <>{r.ingresosEgresos} ingreso{r.ingresosEgresos === 1 ? '' : 's'} / egreso{r.ingresosEgresos === 1 ? '' : 's'} del IRP van en el registro anual, desde el apartado IRP. </>}
               {r.fueraDeMes.length > 0 && <>{r.fueraDeMes.length} comprobante{r.fueraDeMes.length === 1 ? ' tiene' : 's tienen'} fecha de otro mes y no se incluye{r.fueraDeMes.length === 1 ? '' : 'n'}.</>}
             </p>
           )}

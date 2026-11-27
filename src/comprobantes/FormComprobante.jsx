@@ -10,6 +10,7 @@ import {
 } from './comprobantesCore.js';
 import { baseRuc, consultarRuc, recordarContribuyente } from './padronRuc.js';
 import NombrePadron from './NombrePadron';
+import { CLASES_IE, RUBROS_EGRESO, RUBROS_INGRESO, RUBRO_EGRESO_DEFECTO, RUBRO_INGRESO_DEFECTO, clasesPara } from '../irp/irpCore.js';
 import { cotizacionDolar, tasaPara } from './cotizacionDnit.js';
 
 const fechaTexto = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
@@ -39,6 +40,8 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
   const set = (cambio) => setC((x) => ({ ...x, ...cambio }));
   const k = useMemo(() => calcular(c), [c]);
   const recibo = c.tipo === 'recibo';
+  const ie = c.tipo === 'ie';
+  const claseIe = CLASES_IE[Number(c.clase)] || null;
   const { errores, avisos } = useMemo(() => revisar({ ...c, numero: recibo ? c.numero : formatearNumero(c.numero) }, lista, { sinDv: true }), [c, lista, recibo]);
   const otroMes = c.fecha && periodoDe(c.fecha) !== periodoActual;
   const venta = c.op === 'venta';
@@ -172,6 +175,19 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
     set({ cambio: cotiz.tasa });
   };
 
+  // Casilla del Formulario 515 a la que va (sólo si se imputa a IRP-RSP).
+  const rubros = venta ? RUBROS_INGRESO : RUBROS_EGRESO;
+  const rubroDefecto = venta ? RUBRO_INGRESO_DEFECTO : RUBRO_EGRESO_DEFECTO;
+  const rubroIrpCampo = !recibo && c.imputa && c.imputa.irp ? (
+    <div className="lb-campo cp-rubro-irp">
+      <label htmlFor="cp-rubro-irp">{venta ? 'Ingreso del IRP (casilla del 515)' : 'Egreso del IRP (casilla del 515)'}</label>
+      <select id="cp-rubro-irp" value={rubros[Number(c.rubroIrp)] ? Number(c.rubroIrp) : rubroDefecto} onChange={(e) => set({ rubroIrp: Number(e.target.value) })}>
+        {Object.entries(rubros).filter(([v]) => !(ie && venta) || v === '12' || v === '13').map(([v, t]) => <option key={v} value={v}>{v} · {t}</option>)}
+      </select>
+      {!ie && <small>{venta ? 'Va sin IVA.' : c.imputa.iva ? 'Va sin el IVA usado como crédito fiscal.' : 'Va con el IVA incluido (no se usó como crédito).'}</small>}
+    </div>
+  ) : null;
+
   const cotizVista = !claveCotiz ? null : cotiz && cotiz.clave === claveCotiz ? cotiz : { clave: claveCotiz, estado: 'buscando' };
   const estadoCotiz = cotizVista ? (
     <small className={`cp-padron cp-cotiz is-${cotizVista.estado}`} role="status">
@@ -246,7 +262,9 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
   const cambiarTipo = (tipo) => {
     if (tipo === c.tipo) return;
     if (tipo === 'recibo') set({ tipo, emisor: 'cliente', numero: '' });
-    else set({ tipo, op: c.op || 'venta' });
+    // Otro ingreso / egreso: es del IRP (se imputa a IRP-RSP).
+    else if (tipo === 'ie') set({ tipo, op: c.op || 'venta', clase: c.op === 'compra' ? 209 : 210, imputa: { iva: false, ire: false, irp: true } });
+    else set({ tipo, op: c.op || 'venta', ...(c.tipo === 'ie' ? { imputa: { iva: true, ire: false, irp: false } } : {}) });
   };
   const cambiarEmisor = (emisor) => {
     const cambio = { emisor };
@@ -288,9 +306,10 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
         </div>
 
         <div className="lb-modal-body cp-form">
-          <div className="cp-seg cp-seg-3" role="radiogroup" aria-label="Tipo de documento">
+          <div className="cp-seg cp-seg-3 cp-seg-4" role="radiogroup" aria-label="Tipo de documento">
             {Object.entries(TIPOS).map(([v, t]) => (
-              <button key={v} type="button" role="radio" aria-checked={c.tipo === v} className={c.tipo === v ? 'is-on' : ''} onClick={() => cambiarTipo(v)} disabled={editando && (v === 'recibo') !== recibo}>
+              <button key={v} type="button" role="radio" aria-checked={c.tipo === v} className={c.tipo === v ? 'is-on' : ''} onClick={() => cambiarTipo(v)}
+                disabled={editando && ((v === 'recibo') !== recibo || (v === 'ie') !== ie)}>
                 {t}
               </button>
             ))}
@@ -307,15 +326,121 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
           ) : (
           <div className="cp-seg cp-seg-sub" role="radiogroup" aria-label="Operación">
             {Object.entries(OPERACIONES).map(([v, t]) => (
-              <button key={v} type="button" role="radio" aria-checked={c.op === v} className={c.op === v ? 'is-on' : ''} onClick={() => set({ op: v, agro: false })}>
-                {v === 'venta' ? 'Venta (emitido por el cliente)' : 'Compra (recibido por el cliente)'}
+              <button key={v} type="button" role="radio" aria-checked={c.op === v} className={c.op === v ? 'is-on' : ''}
+                onClick={() => set(ie ? { op: v, clase: v === 'compra' ? 209 : 210, rubroIrp: '' } : { op: v, agro: false, rubroIrp: '' })}>
+                {ie ? (v === 'venta' ? 'Ingreso (lo cobró el cliente)' : 'Egreso (lo pagó el cliente)') : v === 'venta' ? 'Venta (emitido por el cliente)' : 'Compra (recibido por el cliente)'}
                 <span className="cp-seg-corto">{t}</span>
               </button>
             ))}
           </div>
           )}
 
-          {recibo ? (
+          {ie ? (
+            <>
+              <div className="cp-grid">
+                <div className="lb-campo cp-span-2">
+                  <label htmlFor="cp-clase">Qué comprobante es</label>
+                  <select id="cp-clase" value={c.clase || ''} onChange={(e) => set({ clase: Number(e.target.value) })}>
+                    {clasesPara(venta ? 'ingreso' : 'egreso').map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                  </select>
+                </div>
+                <div className="lb-campo">
+                  <label htmlFor="cp-fecha">{claseIe && claseIe.periodo ? 'Fecha (del mes que corresponde)' : 'Fecha'}</label>
+                  <FechaInput id="cp-fecha" inputRef={primero} value={c.fecha} periodo={periodoActual} onChange={(fecha) => set({ fecha })} />
+                </div>
+                {!(claseIe && claseIe.sinNumero) && (
+                  <div className="lb-campo">
+                    <label htmlFor="cp-numero">N° de comprobante o transacción</label>
+                    <input id="cp-numero" value={c.numero} maxLength={40} autoComplete="off" onChange={(e) => set({ numero: e.target.value })} />
+                  </div>
+                )}
+                {claseIe && claseIe.especificar && (
+                  <div className="lb-campo">
+                    <label htmlFor="cp-especificar">Qué documento es</label>
+                    <input id="cp-especificar" value={c.especificar || ''} maxLength={80} placeholder={venta ? 'Ej.: contrato, constancia' : 'Ej.: boleta de colegio'} onChange={(e) => set({ especificar: e.target.value })} />
+                  </div>
+                )}
+                {!(claseIe && claseIe.sinId) && (
+                  <>
+                    <div className="lb-campo">
+                      <label htmlFor="cp-ruc">{venta ? 'RUC o CI de quien pagó' : Number(c.clase) === 202 ? 'Identificación (del exterior)' : 'RUC o CI de quien cobró'}</label>
+                      <input id="cp-ruc" value={c.ruc} maxLength={20} autoComplete="off" onChange={(e) => set({ ruc: e.target.value.toUpperCase().replace(/\s+/g, '') })} />
+                    </div>
+                    <div className="lb-campo cp-span-2">
+                      <label htmlFor="cp-nombre">{venta ? 'Quién pagó (nombre o razón social)' : 'A quién se pagó (nombre o descripción)'}</label>
+                      <input id="cp-nombre" value={c.nombre} maxLength={120} autoComplete="off" onChange={(e) => set({ nombre: e.target.value })} />
+                    </div>
+                  </>
+                )}
+                {claseIe && claseIe.cuenta && (
+                  <>
+                    <div className="lb-campo">
+                      <label htmlFor="cp-cuenta">N° de cuenta o tarjeta</label>
+                      <input id="cp-cuenta" value={c.cuenta || ''} maxLength={40} autoComplete="off" onChange={(e) => set({ cuenta: e.target.value })} />
+                    </div>
+                    <div className="lb-campo">
+                      <label htmlFor="cp-banco">Banco, financiera o cooperativa</label>
+                      <input id="cp-banco" value={c.banco || ''} maxLength={80} onChange={(e) => set({ banco: e.target.value })} />
+                    </div>
+                  </>
+                )}
+                {claseIe && claseIe.ips && (
+                  <div className="lb-campo">
+                    <label htmlFor="cp-ips">N° de empleador (IPS)</label>
+                    <input id="cp-ips" value={c.empleadorIps || ''} maxLength={20} inputMode="numeric" onChange={(e) => set({ empleadorIps: e.target.value })} />
+                  </div>
+                )}
+                {claseIe && claseIe.asociado && (
+                  <>
+                    <div className="lb-campo">
+                      <label htmlFor="cp-asociado">Factura a crédito que {venta ? 'se cobra' : 'se paga'}</label>
+                      <input id="cp-asociado" value={c.asociado} placeholder="001-001-0000001" maxLength={40} inputMode="numeric"
+                        onChange={(e) => set({ asociado: mascaraNumero(e.target.value) })} onBlur={() => set({ asociado: formatearNumero(c.asociado) })} />
+                    </div>
+                    <div className="lb-campo">
+                      <label htmlFor="cp-timbrado-asoc">Timbrado de esa factura</label>
+                      <input id="cp-timbrado-asoc" value={c.timbradoAsociado || ''} placeholder="12345678" inputMode="numeric"
+                        onChange={(e) => set({ timbradoAsociado: e.target.value.replace(/\D/g, '').slice(0, 8) })} />
+                    </div>
+                  </>
+                )}
+                <div className="lb-campo">
+                  <label htmlFor="cp-moneda">Moneda</label>
+                  <select id="cp-moneda" value={c.moneda} onChange={(e) => set({ moneda: e.target.value })}>
+                    {Object.entries(MONEDAS).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                  </select>
+                </div>
+                {c.moneda === 'USD' && (
+                  <div className="lb-campo">
+                    <label htmlFor="cp-cambio">Tipo de cambio</label>
+                    <MoneyInput id="cp-cambio" className="cp-monto" decimales value={c.cambio} onValue={(n) => set({ cambio: n })} />
+                    {estadoCotiz}
+                  </div>
+                )}
+                <div className="lb-campo">
+                  <label htmlFor="cp-monto">Monto total</label>
+                  <MoneyInput id="cp-monto" className="cp-monto" decimales={c.moneda === 'USD'} value={c.monto} onValue={(n) => set({ monto: n })} placeholder="0" />
+                </div>
+                {venta && (
+                  <div className="lb-campo">
+                    <label htmlFor="cp-gravado">De eso, gravado por el IRP</label>
+                    <MoneyInput id="cp-gravado" className="cp-monto" decimales={c.moneda === 'USD'} value={c.gravado} onValue={(n) => set({ gravado: n })} placeholder="0" />
+                    <small>Lo demás va como exonerado (aguinaldo, aportes, etc.).</small>
+                  </div>
+                )}
+              </div>
+              <div className="cp-imputa" role="group" aria-label="Imputar a">
+                <span>Imputar a</span>
+                {Object.entries(IMPUESTOS).filter(([v]) => v !== 'iva' || (claseIe && claseIe.ivaPosible)).map(([v, t]) => (
+                  <label key={v} className={`cp-chip ${c.imputa[v] ? 'is-on' : ''}`}>
+                    <input type="checkbox" checked={!!c.imputa[v]} onChange={(e) => set({ imputa: { ...c.imputa, [v]: e.target.checked } })} />
+                    {t}
+                  </label>
+                ))}
+              </div>
+              {rubroIrpCampo}
+            </>
+          ) : recibo ? (
             <>
               <div className="cp-grid">
                 <div className="lb-campo">
@@ -579,6 +704,7 @@ export default function FormComprobante({ inicial, periodoActual, lista, contrap
               </label>
             ))}
           </div>
+          {rubroIrpCampo}
 
             </>
           )}

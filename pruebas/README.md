@@ -64,6 +64,7 @@ original.
 | CAMBIO-30 | Comprobantes: «Total de la factura» y reparto entre gravado 10%, 5% y exento (todo a una tasa, con el IVA del ticket para súper/farmacia, o a mano con el resto al 10%); no guarda si no cuadra | En prueba | No |
 | CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022), sólo clientes con IVA sin IRE ni IRP; al 120 pasa sólo la parte deducible; al elegirlo se imputa sólo a IVA; se recuerda por proveedor | En prueba | No |
 | CAMBIO-32 | Carga a mano en Comprobantes → el cuadro del IVA del cliente y mes se crea o actualiza solo (aviso si está presentado o tocado a mano); el 30%/50% se aplica a la gravada del 10% y 5%; sólo cuenta lo imputado a IVA | En prueba | No |
+| CAMBIO-33 | Apartado IRP: formulario 515 que se llena solo con lo imputado a IRP-RSP y formulario 516 con operaciones de capital; en Comprobantes, casilla del 515 y tipo «Otro ingreso / egreso» | En prueba | No |
 | CAMBIO-33 | Vencimientos IVA: el editor espera las liquidaciones antes de abrirse (entrando desde la ficha del cliente arrancaba en blanco, «Pendiente», y podía pisar lo guardado); el «Presentado» del IVA cuenta en Estadísticas y Clientes | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
@@ -797,4 +798,61 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Después:
     - Desde la ficha, «Cargando liquidación…» y luego «Presentado».
     - Estadísticas: 1 presentado. Al pasar a Pendiente baja a 0 al instante; al volver a Presentado y recargar la página sigue en 1.
+
+### CAMBIO-33 · Apartado IRP (formularios 515 y 516)
+
+- **Reglas** (Ley 6380/2019, Decreto 3184/2019, RG 69/2020, RG 04/2018, instructivo del 515, especificación técnica de la RG 90):
+  - Ingresos sin IVA.
+  - El IVA usado como crédito fiscal no se deduce en el IRP.
+  - Egresos deducidos hasta el monto de los ingresos gravados.
+  - Donaciones y diezmos hasta el 5% de la renta bruta.
+  - La pérdida de años anteriores compensa hasta el 20% de la renta neta.
+  - Tasas progresivas: 8% hasta Gs. 50.000.000, 9% hasta 150.000.000, 10% por encima.
+  - IRP-RGC al 8%: en ventas y alquileres se toma la menor entre renta real y presunta (30% / 50%); regalías al 70%.
+- **En Comprobantes:**
+  - Si se marca IRP-RSP aparece **«Ingreso / Egreso del IRP (casilla del 515)»**.
+    - Ventas: 12 (por defecto) o 13.
+    - Compras: 15, 16 (por defecto), 17, 18, 19, 20, 21 o 23.
+    - Una ayuda dice si va sin IVA, sin el IVA crédito o con el total.
+  - Tipo nuevo **«Otro ingreso / egreso»** con las clases de la Tabla 4 de la RG 90:
+    - Ingresos: 203, 208, 210.
+    - Egresos: 201, 202, 204, 205, 206, 207, 208, 209, 211.
+    - Cada clase muestra los campos que pide Marangatu (cuenta y banco, empleador IPS, factura asociada, «especificar»).
+    - En los ingresos se indica cuánto es gravado; el resto va a exonerado.
+  - La tabla, el Excel y el archivo mensual para Marangatu lo reconocen. Los ingresos y egresos no van al archivo mensual: corresponden al registro anual.
+- **Apartado «IRP»** en el menú (computadora y celular):
+  - Año (anterior, actual, siguiente) y cliente.
+  - Lista «Con IRP en el año»: clientes con comprobantes imputados a IRP o con IRP guardado, con cantidad, resultado y estado.
+  - Resumen: ingresos gravados, egresos deducidos, renta neta, resultado del 515 y del 516.
+  - **515** con el diseño de Marangatu, rubros 1 a 5:
+    - Lo del registro, con un ajuste a mano en cada casilla de ingresos y egresos.
+    - Casillas a mano: 34, 36, 40, 41, 42, 49 y la 102 del Anexo (si el inmueble supera la renta).
+    - Aviso si las donaciones superan el 5%.
+    - «Mes a mes desde el registro».
+  - **516:** operaciones (alquiler, subalquiler, venta de muebles, inmuebles a plazo, acciones, cuotas, cesión de derechos, rescates, regalías, incorporación de dinero, indemnizaciones, otras) con precio sin IVA y costo. Calcula renta real y presunta, la imponible y su casilla, los totales 76, 107, 120 y 128, y las casillas 129 a 132 (con multa).
+  - Pestaña **Comprobantes**: qué aportó cada uno y a qué casilla.
+  - Estado (pendiente / en revisión / presentado) y **Guardar**.
+- **Backend:**
+  - `AppsScript-Irp.gs` (nuevo, hoja «IRP», una fila por cliente y año).
+  - `AppsScript-Comprobantes.gs`: tipo `ie`, `rubroIrp`, lectura del año completo `comprobantesLeerAnio`. Se corrigió que rechazaba un «Otro ingreso / egreso» por no tener montos gravados.
+  - `AppsScript-Avisos.gs`: ruta `irp*`.
+- **Núcleo:** `src/irp/irpCore.js` (`aporteIrp`, `sumarAnio`, `liquidar515`, `liquidar516`).
+- **Prueba hecha:**
+  - Cálculo (Node):
+    - Factura 11M → 10M a la casilla 12; la NC resta.
+    - Compra 2,2M con IVA → 2M; compra sin IVA → total.
+    - Salario 5M con 4M gravado → 12 y 10.
+    - Diezmo topeado al 5%.
+    - Renta de 200M → impuesto de 18M.
+    - Inmueble, préstamo (102) y pérdida arrastrable.
+    - 516: alquiler a presunta, alquiler con gastos a real, venta con pérdida (0), acciones, rescate, regalías al 70%, multa.
+  - Pantalla (Playwright, backend simulado):
+    - Carga de venta, dos compras (rubro 15 y 16), salario y diezmo.
+    - En IRP: 14M ingresos, 3,8M egresos (diezmo topeado a 700.000), renta 10,2M, impuesto 816.000; con retención de 100.000 → 716.000 a pagar.
+    - 516 con alquiler de 60M → 30M imponible → 2.400.000.
+    - Guardar → «Guardado»; en la lista aparecen el resultado y el estado «En revisión».
+- **Pendiente:**
+  - El archivo anual para Marangatu (registro 956: ingresos y egresos).
+  - Vencimientos del IRP en el aviso diario.
+  - PDF del formulario.
 

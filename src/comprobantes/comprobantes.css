@@ -922,3 +922,14 @@
 .cp-ded-calc { font-size: var(--rx-fs-xs, 13px); color: var(--rx-brand-dark, var(--rx-ink)); }
 .cp-ded-ayuda { color: var(--rx-muted); font-size: var(--rx-fs-2xs, 12px); line-height: 1.4; }
 .cp-tag.is-ded { background: #fff4d6; color: #7a5200; }
+
+/* IRP en comprobantes (CAMBIO-33) */
+.cp-seg-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cp-rubro-irp { max-width: 520px; }
+.cp-span-2 { grid-column: span 2; }
+@media (max-width: 720px) {
+  .cp-seg-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cp-span-2 { grid-column: 1 / -1; }
+}
+.cp-tag.is-irp { background: #e8f0ff; color: #234a9c; }
+.cp-clase-ie { color: var(--rx-muted); }

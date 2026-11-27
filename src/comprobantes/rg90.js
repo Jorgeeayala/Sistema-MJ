@@ -15,7 +15,7 @@
 // op «venta» es la que emite el cliente (resta ventas) y con op «compra» la
 // que recibe (resta compras); por eso las NC cambian de lado.
 
-import { calcular, esRecibo, numeroValido, periodoDe } from './comprobantesCore.js';
+import { calcular, esIE, esRecibo, numeroValido, periodoDe } from './comprobantesCore.js';
 
 export const MAX_FILAS = 5000;
 
@@ -140,8 +140,11 @@ export function armarRg90(lista, { ruc, periodo }) {
   const conErrores = [];
   const fueraDeMes = [];
   let recibos = 0;
+  let ingresosEgresos = 0;
   for (const c of lista) {
     if (esRecibo(c)) { recibos += 1; continue; }
+    // Ingresos y egresos del IRP: van en el registro anual (956), desde IRP.
+    if (esIE(c)) { ingresosEgresos += 1; continue; }
     if (periodo && periodoDe(c.fecha) && periodoDe(c.fecha) !== periodo) { fueraDeMes.push(c); continue; }
     const r = filaRg90(c);
     if (r.errores) conErrores.push({ c, errores: r.errores });
@@ -153,6 +156,7 @@ export function armarRg90(lista, { ruc, periodo }) {
     conErrores,
     fueraDeMes,
     recibos,
+    ingresosEgresos,
     ventas: ok.filter((x) => x.registro === 1).length,
     compras: ok.filter((x) => x.registro === 2).length,
     base: String(ruc || '').replace(/-\d$/, '').replace(/\D/g, ''),

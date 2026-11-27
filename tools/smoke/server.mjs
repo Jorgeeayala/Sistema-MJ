@@ -131,6 +131,7 @@ const libros = [];
 // Registro de comprobantes (mismo contrato que AppsScript-Comprobantes.gs).
 // clave `${ruc}|${periodo}` → lista de comprobantes.
 const comprobantes = new Map();
+const irpDocs = new Map();
 const cpTotales = (lista) => {
   const t = { ventas: 0, compras: 0, ivaVentas: 0, ivaCompras: 0 };
   for (const c of lista) {
@@ -483,6 +484,37 @@ export async function handle(body) {
       }).filter((x) => !ruc || x.ruc === ruc);
       return { ok: true, registros };
     }
+    case 'comprobantesLeerAnio': {
+      const ruc = String(body.ruc || '').replace(/\D/g, '');
+      const out = [];
+      for (const [k, lista] of comprobantes) if (k.startsWith(ruc + '|' + body.anio + '-')) out.push(...lista);
+      return { ok: true, comprobantes: JSON.parse(JSON.stringify(out)) };
+    }
+    case 'irpListar': {
+      const anio = String(body.anio);
+      const docs = [...irpDocs.values()].filter((x) => x.anio === anio).map(({ doc, ...x }) => x);
+      const conIrp = {};
+      for (const [k, lista] of comprobantes) {
+        const [ruc, per] = k.split('|');
+        if (!per.startsWith(anio + '-')) continue;
+        const n = lista.filter((c) => c.imputa && c.imputa.irp).length;
+        if (n) conIrp[ruc] = (conIrp[ruc] || 0) + n;
+      }
+      return { ok: true, docs, conIrp };
+    }
+    case 'irpLeer': {
+      const ruc = String(body.ruc || '').replace(/\D/g, '');
+      const x = irpDocs.get(ruc + '|' + body.anio);
+      const out = [];
+      for (const [k, lista] of comprobantes) if (k.startsWith(ruc + '|' + body.anio + '-')) out.push(...lista);
+      return { ok: true, doc: x ? JSON.parse(JSON.stringify(x.doc)) : null, comprobantes: JSON.parse(JSON.stringify(out)) };
+    }
+    case 'irpGuardar': {
+      const ruc = String(body.ruc || '').replace(/\D/g, '');
+      if (!ruc || !body.doc) return { ok: false, code: 'IRP_DATOS', error: 'Faltan datos' };
+      irpDocs.set(ruc + '|' + body.anio, { ruc, anio: String(body.anio), cliente: body.cliente || '', estado: body.doc.estado || 'pend', resumen: body.resumen || {}, modificadoPor: 'Jorge', modificadoEl: new Date().toISOString(), doc: body.doc });
+      return { ok: true };
+    }
     case 'comprobantesLeer': {
       const ruc = String(body.ruc || '').replace(/\D/g, '');
       const k = `${ruc}|${body.periodo}`;
@@ -495,7 +527,7 @@ export async function handle(body) {
       if (!ruc) return { ok: false, code: 'COMPROBANTES_DATOS', error: 'Elegí el cliente' };
       if (!/^\d{4}-\d{2}-\d{2}$/.test(c.fecha || '')) return { ok: false, code: 'COMPROBANTE_FECHA', error: 'Falta la fecha del comprobante' };
       const esRec = c.tipo === 'recibo';
-      if (esRec ? !(Number(c.monto) > 0) : !(Number(c.g10) || Number(c.g5) || Number(c.ex))) return { ok: false, code: 'COMPROBANTE_VACIO', error: 'El comprobante no tiene montos' };
+      if (esRec || c.tipo === 'ie' ? !(Number(c.monto) > 0) : !(Number(c.g10) || Number(c.g5) || Number(c.ex))) return { ok: false, code: 'COMPROBANTE_VACIO', error: 'El comprobante no tiene montos' };
       if (esRec) { c.emisor = ['cliente', 'tercero', 'estudio'].includes(c.emisor) ? c.emisor : 'cliente'; c.op = c.emisor === 'cliente' ? 'venta' : 'compra'; c.numero = String(c.numero || '').trim(); }
       c.id = c.id || `cp-${Math.random().toString(36).slice(2)}`;
       c.timbrado = String(c.timbrado || '').replace(/\D/g, '').slice(0, 8);

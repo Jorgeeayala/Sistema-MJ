@@ -93,7 +93,7 @@ const CP_EMISORES = ['cliente', 'tercero', 'estudio'];
 
 function cpNormalizar_(c, usuario) {
   c = c || {};
-  const tipo = c.tipo === 'nc' || c.tipo === 'recibo' ? c.tipo : 'factura';
+  const tipo = c.tipo === 'nc' || c.tipo === 'recibo' || c.tipo === 'ie' ? c.tipo : 'factura';
   const moneda = c.moneda === 'USD' ? 'USD' : 'PYG';
   const out = {
     id: cpTexto_(c.id, 60) || 'cp-' + Utilities.getUuid(),
@@ -107,6 +107,26 @@ function cpNormalizar_(c, usuario) {
     cargadoPor: cpTexto_(usuario, 80),
     cargadoEl: new Date().toISOString()
   };
+  if (tipo === 'ie') {
+    // Otro ingreso / egreso del IRP (liquidación de salario, extracto de IPS
+    // o de tarjeta, transferencias, diezmos…). clase = código 201 a 211.
+    const impIe = c.imputa || {};
+    const clase = Number(c.clase) >= 201 && Number(c.clase) <= 211 ? Number(c.clase) : 0;
+    out.op = c.op === 'compra' ? 'compra' : 'venta';
+    out.clase = clase;
+    out.numero = cpTexto_(c.numero, 40);
+    out.monto = cpNum_(c.monto);
+    out.gravado = out.op === 'venta' ? Math.min(cpNum_(c.gravado), out.monto) : 0;
+    out.rubroIrp = Number(c.rubroIrp) || '';
+    out.especificar = cpTexto_(c.especificar, 80);
+    out.cuenta = cpTexto_(c.cuenta, 40);
+    out.banco = cpTexto_(c.banco, 80);
+    out.empleadorIps = cpTexto_(c.empleadorIps, 20);
+    out.asociado = clase === 201 || clase === 203 ? cpTexto_(c.asociado, 40) : '';
+    out.timbradoAsociado = clase === 201 || clase === 203 ? cpTexto_(c.timbradoAsociado, 20).replace(/\D/g, '').slice(0, 8) : '';
+    out.imputa = { iva: clase === 207 && !!impIe.iva, ire: !!impIe.ire, irp: !!impIe.irp };
+    return out;
+  }
   if (tipo === 'recibo') {
     const emisor = CP_EMISORES.indexOf(c.emisor) >= 0 ? c.emisor : 'cliente';
     out.op = emisor === 'cliente' ? 'venta' : 'compra';
@@ -143,6 +163,8 @@ function cpNormalizar_(c, usuario) {
   // Crédito fiscal deducible en compras (Decreto 8175/2022): 100, 50 o 30.
   const ded = Number(c.deducible);
   out.deducible = out.op === 'compra' && (ded === 30 || ded === 50) ? ded : 100;
+  // Casilla del Formulario 515 (IRP-RSP) a la que va, si se imputa a IRP.
+  out.rubroIrp = out.imputa.irp ? Number(c.rubroIrp) || '' : '';
   return out;
 }
 
@@ -168,8 +190,10 @@ function cpNumerarRecibo_(c, ruc) {
 
 function cpTotales_(lista) {
   const t = { ventas: 0, compras: 0, ivaVentas: 0, ivaCompras: 0 };
+  t.irp = 0;
   lista.forEach(function (c) {
-    if (c.tipo === 'recibo') return;
+    if (c.imputa && c.imputa.irp) t.irp += 1;
+    if (c.tipo === 'recibo' || c.tipo === 'ie') return;
     const f = c.moneda === 'USD' ? Number(c.cambio) || 0 : 1;
     const g10 = Math.round((Number(c.g10) || 0) * f);
     const g5 = Math.round((Number(c.g5) || 0) * f);
@@ -233,13 +257,36 @@ function handleComprobantesLeer(body) {
   return jsonResponse({ ok: true, registro: out });
 }
 
+// Todos los comprobantes de un cliente en un año (para el IRP), leyendo la
+// hoja de una sola vez. body: { ruc, anio }
+function cpLeerAnio_(ruc, anio) {
+  const sheet = ensureComprobantesSheet();
+  const valores = sheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < valores.length; i++) {
+    const r = valores[i];
+    if (cpRuc_(r[1]) !== ruc || String(r[3]).slice(0, 4) !== String(anio)) continue;
+    const json = r.slice(COMPROBANTES_COL_DATOS - 1).map(function (t) { return String(t || ''); }).join('');
+    if (!json) continue;
+    const lista = JSON.parse(json);
+    if (Array.isArray(lista)) Array.prototype.push.apply(out, lista);
+  }
+  return out;
+}
+function handleComprobantesLeerAnio(body) {
+  const ruc = cpRuc_(body.ruc);
+  const anio = Number(body.anio);
+  if (!ruc || !(anio >= 2020 && anio <= 2100)) return errorResponse('Cliente o año no válido', 'COMPROBANTES_DATOS');
+  return jsonResponse({ ok: true, comprobantes: cpLeerAnio_(ruc, anio) });
+}
+
 // body: { ruc, cliente, comprobante, periodoAnterior }
 function handleComprobantesGuardar(body, sessionUser) {
   const ruc = cpRuc_(body.ruc);
   if (!ruc) return errorResponse('Elegí el cliente', 'COMPROBANTES_DATOS');
   const c = cpNormalizar_(body.comprobante, sessionUser);
   if (!c.fecha) return errorResponse('Falta la fecha del comprobante', 'COMPROBANTE_FECHA');
-  if (c.tipo === 'recibo' ? !c.monto : !(c.g10 || c.g5 || c.ex)) return errorResponse('El comprobante no tiene montos', 'COMPROBANTE_VACIO');
+  if (c.tipo === 'recibo' || c.tipo === 'ie' ? !c.monto : !(c.g10 || c.g5 || c.ex)) return errorResponse('El comprobante no tiene montos', 'COMPROBANTE_VACIO');
   const periodo = c.fecha.slice(0, 7);
   const anterior = cpTexto_(body.periodoAnterior, 10);
 
@@ -380,6 +427,7 @@ function handleComprobantesAction(action, body, sessionUser, sessionRole) {
   const routes = {
     comprobantesListar: [function () { return handleComprobantesListar(body); }, 'COMPROBANTES_LISTAR_ERROR'],
     comprobantesLeer: [function () { return handleComprobantesLeer(body); }, 'COMPROBANTES_LEER_ERROR'],
+    comprobantesLeerAnio: [function () { return handleComprobantesLeerAnio(body); }, 'COMPROBANTES_LEER_ERROR'],
     comprobantesGuardar: [function () { return handleComprobantesGuardar(body, sessionUser); }, 'COMPROBANTES_GUARDAR_ERROR'],
     comprobantesEliminar: [function () { return handleComprobantesEliminar(body, sessionUser); }, 'COMPROBANTES_ELIMINAR_ERROR'],
     comprobantesImportar: [function () { return handleComprobantesImportar(body, sessionUser); }, 'COMPROBANTES_IMPORTAR_ERROR']
