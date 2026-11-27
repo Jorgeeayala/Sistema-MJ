@@ -163,3 +163,123 @@ export async function descargarExcelSiga(r, lado, { ruc, nombre, periodo }) {
   XLSX.writeFile(wb, nombreArchivo);
   return { nombreArchivo, filas: filas.length };
 }
+
+// ── Proveedores / clientes para dar de alta en SIGA ──────────────────────
+// SIGA saca las cuentas contables de la ficha del proveedor (compras) o del
+// cliente (ventas). Sin la cuenta del monto que trae la factura, la migración
+// avisa «Existe Monto Gravadas 10% pero no existe Cuenta Contable» (y lo
+// mismo con 5% y exenta). Esta lista dice, por RUC, qué cuentas necesita.
+
+const informanteDe = (ruc, nombre) => ({
+  ruc: String(ruc || '').replace(/-\d$/, '').replace(/\D/g, ''),
+  nombre: String(nombre || '').trim().toUpperCase(),
+});
+
+// Una fila por RUC, con lo que suman sus comprobantes del archivo.
+export function contrapartesSiga(r, lado) {
+  const porRuc = new Map();
+  for (const f of filasSiga(r, lado, { ruc: '', nombre: '' })) {
+    const ruc = f[2];
+    const p = porRuc.get(ruc) || {
+      ruc, tipoId: f[3], nombre: f[4], cantidad: 0, g10: 0, g5: 0, ex: 0, credito: false, extranjera: false,
+    };
+    if (!p.nombre && f[4]) p.nombre = f[4];
+    p.cantidad += 1;
+    p.g10 += f[14];
+    p.g5 += f[16];
+    p.ex += f[18];
+    if (f[9] === 'CREDITO') p.credito = true;
+    if (f[10] === 'SI') p.extranjera = true;
+    porRuc.set(ruc, p);
+  }
+  return [...porRuc.values()].sort((a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre));
+}
+
+const SN = (b) => (b ? 'SI' : 'NO');
+
+export const COLUMNAS_LISTA = [
+  'RUC con DV', 'Razón social', 'Tipo de identificación', 'Comprobantes del mes',
+  'Gravado 10%', 'Gravado 5%', 'Exento',
+  'Necesita cuenta 10%', 'Necesita cuenta 5%', 'Necesita cuenta exento',
+  'Tiene compras/ventas a crédito', 'Tiene moneda extranjera',
+];
+
+export const filaLista = (p) => [
+  p.ruc, p.nombre, p.tipoId, p.cantidad, p.g10, p.g5, p.ex,
+  SN(p.g10 > 0), SN(p.g5 > 0), SN(p.ex > 0), SN(p.credito), SN(p.extranjera),
+];
+
+export async function descargarListaSiga(r, lado, { ruc, nombre, periodo }) {
+  const XLSX = await import('xlsx');
+  const inf = informanteDe(ruc, nombre);
+  const lista = contrapartesSiga(r, lado);
+  const quien = lado === 'compras' ? 'Proveedores' : 'Clientes';
+  const titulo = `${quien} para dar de alta en SIGA · ${inf.nombre} · ${String(periodo).split('-').reverse().join('/')}`;
+  const ws = XLSX.utils.aoa_to_sheet([[titulo], [], COLUMNAS_LISTA, ...lista.map(filaLista)]);
+  for (let i = 0; i < lista.length; i += 1) {
+    for (const col of [4, 5, 6]) {
+      const celda = ws[XLSX.utils.encode_cell({ r: i + 3, c: col })];
+      if (celda) celda.z = '#,##0';
+    }
+  }
+  ws['!cols'] = COLUMNAS_LISTA.map((t, i) => ({ wch: i === 1 ? 40 : Math.max(12, Math.min(24, t.length + 2)) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, quien);
+  const [a, m] = String(periodo).split('-');
+  const nombreArchivo = `${quien}_SIGA_${inf.ruc}_${m}${a}.xlsx`;
+  XLSX.writeFile(wb, nombreArchivo);
+  return { nombreArchivo, filas: lista.length };
+}
+
+// Código de empresa de SIGA (PrvEmp / CliEmp, hasta 8 caracteres).
+export const empresaValida = (v) => /^[A-Z0-9_-]{1,8}$/.test(String(v || ''));
+const sqlTexto = (v) => `N'${String(v ?? '').replace(/'/g, "''")}'`;
+
+// Consulta de SÓLO LECTURA para SQL Server (SSMS, base SIGA): para cada RUC
+// de la lista dice si existe en SIGA y qué cuentas le faltan. Busca el RUC
+// con DV (como lo reconoce la migración) y también sin DV, para avisar si
+// quedó cargado sin el dígito.
+export function consultaSiga(r, lado, { empresa, nombre, periodo }) {
+  if (!empresaValida(empresa)) throw new Error('El código de empresa de SIGA tiene que tener hasta 8 letras o números.');
+  const lista = contrapartesSiga(r, lado);
+  if (!lista.length) throw new Error('No hay comprobantes para revisar.');
+  const compras = lado === 'compras';
+  const t = compras
+    ? { tabla: 'PROVEEDOR', id: 'PrvId', emp: 'PrvEmp', ruc: 'PrvRuc', nom: 'PrvNom', c10: 'PrvCtaGra10', c05: 'PrvCtaGra05', cex: 'PrvCtaExe', cml: 'PrvCtaMl', cme: 'PrvCtaMe', quien: 'proveedor', quienes: 'proveedores' }
+    : { tabla: 'CLIENTE', id: 'CliId', emp: 'CliEmp', ruc: 'CliRuc', nom: 'CliNom', c10: 'CliCtaGra', c05: 'CliCtaGra05', cex: 'CliCtaExe', cml: 'CliCtaml', cme: 'CliCtaME', quien: 'cliente', quienes: 'clientes' };
+  const vacia = (col) => `NULLIF(NULLIF(LTRIM(RTRIM(CAST(x.${col} AS varchar(60)))), ''), '0') IS NULL`;
+  const valores = lista.map((p) => {
+    const base = p.ruc.replace(/-\d$/, '');
+    return `  (${sqlTexto(p.ruc)}, ${sqlTexto(base)}, ${sqlTexto(p.nombre)}, ${p.cantidad}, '${SN(p.g10 > 0)}', '${SN(p.g5 > 0)}', '${SN(p.ex > 0)}', '${SN(p.credito)}', '${SN(p.extranjera)}')`;
+  }).join(',\n');
+  const falta = (cond, col, texto) => `CASE WHEN ${cond} AND ${vacia(col)} THEN ' · falta cuenta ${texto}' ELSE '' END`;
+  return `-- Control de ${t.quienes} para SIGA · empresa ${empresa} · ${String(nombre || '').replace(/[\r\n]+/g, ' ')} · ${periodo}
+-- SÓLO LEE: no modifica nada. Ejecutar en SSMS sobre la base SIGA (F5).
+USE SIGA;
+
+SELECT l.ruc AS [RUC con DV], l.nombre AS [Razón social], l.comprobantes AS [Comprobantes],
+  CASE
+    WHEN x.${t.id} IS NULL THEN 'NO EXISTE: dar de alta (RUC con DV)'
+    WHEN REPLACE(LTRIM(RTRIM(x.${t.ruc})), ' ', '') <> l.ruc THEN 'CARGADO SIN DV o distinto: corregir el RUC a ' + l.ruc
+    ELSE 'OK'
+  END
+  + CASE WHEN x.${t.id} IS NULL THEN '' ELSE
+      ${falta("l.n10 = 'SI'", t.c10, '10%')}
+    + ${falta("l.n05 = 'SI'", t.c05, '5%')}
+    + ${falta("l.nex = 'SI'", t.cex, 'exento')}
+    + ${falta("l.cred = 'SI'", t.cml, `del ${t.quien} (crédito)`)}
+    + ${falta("l.me = 'SI'", t.cme, 'en moneda extranjera')}
+    END AS [Qué hacer en SIGA],
+  x.${t.nom} AS [Nombre en SIGA], x.${t.c10} AS [Cuenta 10%], x.${t.c05} AS [Cuenta 5%], x.${t.cex} AS [Cuenta exento]
+FROM (VALUES
+${valores}
+) AS l(ruc, base, nombre, comprobantes, n10, n05, nex, cred, me)
+OUTER APPLY (
+  SELECT TOP 1 * FROM ${t.tabla} p
+  WHERE p.${t.emp} = '${empresa}'
+    AND REPLACE(LTRIM(RTRIM(p.${t.ruc})), ' ', '') IN (l.ruc, l.base)
+  ORDER BY CASE WHEN REPLACE(LTRIM(RTRIM(p.${t.ruc})), ' ', '') = l.ruc THEN 0 ELSE 1 END
+) AS x
+ORDER BY CASE WHEN x.${t.id} IS NULL THEN 0 ELSE 1 END, l.comprobantes DESC;
+`;
+}

@@ -68,6 +68,7 @@ original.
 | CAMBIO-34 | IRP: vencimiento por cliente, archivo anual para Marangatu (956), PDF del 515/516, traspaso de saldos del año anterior y bloque IRP en el aviso diario de marzo | En prueba | No |
 | CAMBIO-33 | Vencimientos IVA: el editor espera las liquidaciones antes de abrirse (entrando desde la ficha del cliente arrancaba en blanco, «Pendiente», y podía pisar lo guardado); el «Presentado» del IVA cuenta en Estadísticas y Clientes | En prueba | No |
 | CAMBIO-35 | Comprobantes → «Marangatu»: también baja el Excel para Starsoft SIGA (Compras y Ventas por separado), con el formato del «Detalle de comprobantes registrados» de Marangatu | En prueba | No |
+| CAMBIO-36 | Excel para SIGA: lista de proveedores/clientes del mes con las cuentas que necesita cada uno, y consulta SQL de sólo lectura que dice cuáles faltan en SIGA y qué cuentas les faltan (código de empresa recordado por cliente) | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -900,4 +901,19 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Encabezados y 40 filas iguales.
   - Diferencias sólo de montos: Marangatu guarda decimales y el sistema los redondea a guaraníes. En algunas facturas electrónicas el total de Marangatu no es la suma de sus columnas; el sistema manda la suma.
 - **Ajuste (probado en SIGA):** el RUC del informado va **con DV** (`80163033-9`). Sin DV, SIGA sólo reconoce los RUC de su padrón interno; los proveedores dados de alta a mano en «Definición de Proveedores» los busca por el RUC completo y, si no, deja la razón social en blanco. Con DV y el proveedor cargado, la migración los reconoce. Hay que dar de alta en SIGA, una vez, los proveedores que no tiene.
+- **Lo que se averiguó de SIGA con pruebas** (el ejecutable está cifrado y no hay documentación):
+  - La planilla se lee **por posición**: con los títulos cambiados entra igual; con «Exento» y «Total» intercambiados, el total sale 0. Columnas extra no sirven para mandar cuentas.
+  - Las cuentas salen de la ficha del proveedor. Sin ellas la migración avisa «Existe Monto Gravadas 10% pero no existe Cuenta Contable» (igual con 5% y exenta).
+  - La opción «Importar Compras (SQL)» no tiene tabla intermedia en la base SIGA (sólo `RUCVENPREMIG`, de ventas, vacía). Las compras importadas quedan con origen `AU` en `RUCCOM`.
+
+### CAMBIO-36 · Proveedores y clientes para dar de alta en SIGA
+
+- **Pedido:** saber, antes de migrar, qué proveedores hay que dar de alta en SIGA y qué cuentas necesita cada uno.
+- **Qué hace** (en la misma ventana, sección «Proveedores y clientes para dar de alta en SIGA»):
+  - **Proveedores (n) / Clientes (n):** Excel con una fila por RUC: RUC con DV, razón social, tipo de identificación, comprobantes del mes, totales de gravado 10%, 5% y exento, y si necesita cuenta de 10%, 5%, exento, del proveedor (si hay crédito) y en moneda extranjera.
+  - **Código de la empresa en SIGA** (por ejemplo `DEMO2026`): se recuerda por cliente en ese navegador.
+  - **Consulta proveedores / clientes:** copia una consulta de **sólo lectura** para SQL Server Management Studio (base SIGA). Por RUC dice «NO EXISTE: dar de alta», «CARGADO SIN DV o distinto» o «OK», más las cuentas que faltan, y muestra las que tiene. Si el navegador no deja copiar, la baja como `.sql`.
+  - Columnas usadas: `PROVEEDOR` (`PrvEmp`, `PrvRuc`, `PrvNom`, `PrvCtaGra10`, `PrvCtaGra05`, `PrvCtaExe`, `PrvCtaMl`, `PrvCtaMe`) y `CLIENTE` (`CliEmp`, `CliRuc`, `CliNom`, `CliCtaGra`, `CliCtaGra05`, `CliCtaExe`, `CliCtaml`, `CliCtaME`), según el diccionario de SIGA (`estructura.dbf`).
+- **Prueba hecha:** las 40 compras de enero 2026 dan 11 proveedores (CADENA REAL primero, con 20). En la app con el backend simulado: el código se guarda en mayúsculas y se recuerda; se bajan la lista y la consulta; sin errores en la consola. Un código de empresa inválido se rechaza.
+- **Falta:** correr la consulta en SSMS sobre la base real.
 

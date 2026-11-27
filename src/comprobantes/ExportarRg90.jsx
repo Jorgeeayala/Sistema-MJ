@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Pencil, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Download, Pencil, X } from 'lucide-react';
 import { MAX_FILAS, aTexto, armarRg90, nombreArchivo, siguienteId, zipUnArchivo } from './rg90.js';
-import { descargarExcelSiga } from './sigaExcel.js';
+import { consultaSiga, contrapartesSiga, descargarExcelSiga, descargarListaSiga, empresaValida } from './sigaExcel.js';
+
+// Código de la empresa en SIGA, recordado por cliente (este navegador).
+const CLAVE_EMPRESA = 'mj.siga.empresa.v1';
+const leerEmpresas = () => { try { return JSON.parse(localStorage.getItem(CLAVE_EMPRESA) || '{}') || {}; } catch { return {}; } };
+function guardarEmpresa(ruc, codigo) {
+  const m = leerEmpresas();
+  if (codigo) m[ruc] = codigo; else delete m[ruc];
+  try { localStorage.setItem(CLAVE_EMPRESA, JSON.stringify(m)); } catch { /* sin almacenamiento */ }
+}
 
 const fechaCorta = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 const perTexto = (p) => {
@@ -46,6 +55,41 @@ export default function ExportarRg90({ lista, cliente, periodo, onCorregir, onCe
       setSiga((prev) => [...prev.filter((x) => x !== n), n]);
     } catch (e) {
       setErrorSiga('No se pudo armar el Excel: ' + (e?.message || e));
+    }
+  };
+
+  const [empresa, setEmpresa] = useState(() => leerEmpresas()[cliente.ruc] || '');
+  const cambiarEmpresa = (v) => {
+    const codigo = v.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 8);
+    setEmpresa(codigo);
+    guardarEmpresa(cliente.ruc, codigo);
+  };
+  const cuantos = useMemo(() => ({ compras: contrapartesSiga(r, 'compras').length, ventas: contrapartesSiga(r, 'ventas').length }), [r]);
+  const descargarLista = async (lado) => {
+    setErrorSiga('');
+    try {
+      const { nombreArchivo: n } = await descargarListaSiga(r, lado, { ruc: cliente.ruc, nombre: cliente.nombre, periodo });
+      setSiga((prev) => [...prev.filter((x) => x !== n), n]);
+    } catch (e) {
+      setErrorSiga('No se pudo armar la lista: ' + (e?.message || e));
+    }
+  };
+  const copiarConsulta = async (lado) => {
+    setErrorSiga('');
+    let sql;
+    try {
+      sql = consultaSiga(r, lado, { empresa, nombre: cliente.nombre, periodo });
+    } catch (e) {
+      setErrorSiga(e?.message || String(e));
+      return;
+    }
+    const n = `Consulta_${lado === 'compras' ? 'proveedores' : 'clientes'}_SIGA_${empresa}.sql`;
+    try {
+      await navigator.clipboard.writeText(sql);
+      setSiga((prev) => [...prev.filter((x) => !x.startsWith('Consulta de ' + lado)), `Consulta de ${lado} copiada: pegala en SSMS y ejecutala con F5`]);
+    } catch {
+      bajar(new Blob([sql], { type: 'text/plain;charset=utf-8' }), n);
+      setSiga((prev) => [...prev.filter((x) => x !== n), n]);
     }
   };
 
@@ -113,9 +157,33 @@ export default function ExportarRg90({ lista, cliente, periodo, onCorregir, onCe
                 <Download size={15} aria-hidden="true" /> Ventas ({r.ventas})
               </button>
             </div>
+
+            <h4 className="cp-rg90-siga-sub">Proveedores y clientes para dar de alta en SIGA</h4>
+            <p className="cp-rg90-nota">
+              SIGA toma las cuentas contables de la ficha del proveedor o cliente. Si le falta la cuenta del monto, la migración avisa «no existe Cuenta Contable».
+              La <b>lista</b> dice qué cuentas necesita cada uno. La <b>consulta</b> se pega en SQL Server Management Studio (base SIGA) y dice cuáles faltan dar de alta y qué cuentas faltan. Sólo lee, no modifica nada.
+            </p>
+            <label className="cp-rg90-siga-empresa">
+              Código de la empresa en SIGA
+              <input value={empresa} onChange={(e) => cambiarEmpresa(e.target.value)} placeholder="Ej.: DEMO2026" maxLength={8} spellCheck={false} />
+            </label>
+            <div className="cp-rg90-siga-botones">
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => descargarLista('compras')} disabled={!cuantos.compras}>
+                <Download size={15} aria-hidden="true" /> Proveedores ({cuantos.compras})
+              </button>
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => copiarConsulta('compras')} disabled={!cuantos.compras || !empresaValida(empresa)} title={empresaValida(empresa) ? '' : 'Escribí el código de la empresa en SIGA'}>
+                <Copy size={15} aria-hidden="true" /> Consulta proveedores
+              </button>
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => descargarLista('ventas')} disabled={!cuantos.ventas}>
+                <Download size={15} aria-hidden="true" /> Clientes ({cuantos.ventas})
+              </button>
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => copiarConsulta('ventas')} disabled={!cuantos.ventas || !empresaValida(empresa)} title={empresaValida(empresa) ? '' : 'Escribí el código de la empresa en SIGA'}>
+                <Copy size={15} aria-hidden="true" /> Consulta clientes
+              </button>
+            </div>
             {siga.length > 0 && (
               <div className="cp-rg90-ok" role="status">
-                <CheckCircle2 size={16} aria-hidden="true" /> Descargado: {siga.join(', ')}.
+                <CheckCircle2 size={16} aria-hidden="true" /> Listo: {siga.join(' · ')}.
               </div>
             )}
             {errorSiga && <p className="cp-rg90-nota" role="alert">{errorSiga}</p>}
