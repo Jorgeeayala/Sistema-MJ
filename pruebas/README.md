@@ -65,6 +65,7 @@ original.
 | CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022), sólo clientes con IVA sin IRE ni IRP; al 120 pasa sólo la parte deducible; al elegirlo se imputa sólo a IVA; se recuerda por proveedor | En prueba | No |
 | CAMBIO-32 | Carga a mano en Comprobantes → el cuadro del IVA del cliente y mes se crea o actualiza solo (aviso si está presentado o tocado a mano); el 30%/50% se aplica a la gravada del 10% y 5%; sólo cuenta lo imputado a IVA | En prueba | No |
 | CAMBIO-33 | Vencimientos IVA: el editor espera las liquidaciones antes de abrirse (entrando desde la ficha del cliente arrancaba en blanco, «Pendiente», y podía pisar lo guardado); el «Presentado» del IVA cuenta en Estadísticas y Clientes | En prueba | No |
+| CAMBIO-35 | Comprobantes → «Marangatu»: también baja el Excel para Starsoft SIGA (Compras y Ventas por separado), con el formato del «Detalle de comprobantes registrados» de Marangatu | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
 
@@ -797,4 +798,18 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Después:
     - Desde la ficha, «Cargando liquidación…» y luego «Presentado».
     - Estadísticas: 1 presentado. Al pasar a Pendiente baja a 0 al instante; al volver a Presentado y recargar la página sigue en 1.
+
+### CAMBIO-35 · Excel de comprobantes para importar en Starsoft SIGA
+
+- **Pedido:** pasar a SIGA los comprobantes cargados en el sistema, con el formato que SIGA ya acepta: el «Detalle de comprobantes registrados» que se descarga de Marangatu.
+- **Qué hace:** en Comprobantes → «Marangatu», la ventana tiene una sección «Excel para SIGA (Starsoft)» con dos botones, **Compras** y **Ventas**. Cada uno baja un `.xlsx` para «Importar Compras (o Ventas) (Planilla Marangatú Doc. Electrónicos)» de SIGA.
+- **Formato** (`src/comprobantes/sigaExcel.js`):
+  - Hoja «Datos» con las 28 columnas y los títulos de Marangatu, incluido el espacio final de «Monto No Gravado / Exento ».
+  - RUC, timbrado, número y fechas van como texto; los montos, como números, con el IVA incluido. El IVA es gravado/11 y gravado/21.
+  - Con CDC el origen es ELECTRONICO; sin CDC, MANUAL. La «Fecha de Registro» es la fecha de carga en el sistema.
+  - Usa las mismas validaciones y montos que el .zip de la RG 90. Los que hay que corregir no entran.
+- **Prueba hecha:** un Excel real de Marangatu (40 compras de enero 2026) se leyó con el lector del sistema, se volvió a exportar y se comparó celda por celda.
+  - Encabezados y 40 filas iguales.
+  - Diferencias sólo de montos: Marangatu guarda decimales y el sistema los redondea a guaraníes. En algunas facturas electrónicas el total de Marangatu no es la suma de sus columnas; el sistema manda la suma.
+- **Falta:** importar un archivo en SIGA, en una empresa de prueba.
 

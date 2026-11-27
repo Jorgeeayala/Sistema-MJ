@@ -876,6 +876,9 @@
 .cp-rg90-errores > ul > li ul { margin: 4px 0 0; padding-left: 18px; font-size: 0.86rem; }
 .cp-rg90-corregir { flex-shrink: 0; }
 .cp-rg90-ok { display: flex; gap: 6px; align-items: center; margin-top: 12px; color: #0e6b4f; font-size: 0.9rem; }
+.cp-rg90-siga { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border, #e3e8ee); }
+.cp-rg90-siga h3 { font-size: 0.95rem; margin: 0 0 4px; }
+.cp-rg90-siga-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 @media (max-width: 560px) { .cp-rg90-resumen { grid-template-columns: 1fr; } }
 
 /* Total de la factura y su reparto (CAMBIO-30) */

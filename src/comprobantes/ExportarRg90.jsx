@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Pencil, X } from 'lucide-react';
 import { MAX_FILAS, aTexto, armarRg90, nombreArchivo, siguienteId, zipUnArchivo } from './rg90.js';
+import { descargarExcelSiga } from './sigaExcel.js';
 
 const fechaCorta = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 const perTexto = (p) => {
@@ -34,6 +35,18 @@ export default function ExportarRg90({ lista, cliente, periodo, onCorregir, onCe
       nombres.push(nombre + '.zip');
     }
     setBajados(nombres);
+  };
+
+  const [siga, setSiga] = useState([]);
+  const [errorSiga, setErrorSiga] = useState('');
+  const descargarSiga = async (lado) => {
+    setErrorSiga('');
+    try {
+      const { nombreArchivo: n } = await descargarExcelSiga(r, lado, { ruc: cliente.ruc, nombre: cliente.nombre, periodo });
+      setSiga((prev) => [...prev.filter((x) => x !== n), n]);
+    } catch (e) {
+      setErrorSiga('No se pudo armar el Excel: ' + (e?.message || e));
+    }
   };
 
   return (
@@ -85,6 +98,27 @@ export default function ExportarRg90({ lista, cliente, periodo, onCorregir, onCe
             </div>
           )}
           {r.ok.length > MAX_FILAS && <p className="cp-rg90-nota">Son más de {MAX_FILAS} comprobantes: se descargan {Math.ceil(r.ok.length / MAX_FILAS)} archivos.</p>}
+
+          <div className="cp-rg90-siga">
+            <h3>Excel para SIGA (Starsoft)</h3>
+            <p className="cp-rg90-nota">
+              El mismo formato que el «Detalle de comprobantes registrados» de Marangatu. En SIGA: <b>Importación Automática → Importar Compras (o Ventas) (Planilla Marangatú Doc. Electrónicos)</b>.
+            </p>
+            <div className="cp-rg90-siga-botones">
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => descargarSiga('compras')} disabled={!r.compras || !r.base}>
+                <Download size={15} aria-hidden="true" /> Compras ({r.compras})
+              </button>
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => descargarSiga('ventas')} disabled={!r.ventas || !r.base}>
+                <Download size={15} aria-hidden="true" /> Ventas ({r.ventas})
+              </button>
+            </div>
+            {siga.length > 0 && (
+              <div className="cp-rg90-ok" role="status">
+                <CheckCircle2 size={16} aria-hidden="true" /> Descargado: {siga.join(', ')}.
+              </div>
+            )}
+            {errorSiga && <p className="cp-rg90-nota" role="alert">{errorSiga}</p>}
+          </div>
         </div>
         <div className="lb-modal-pie">
           <button type="button" className="rx-btn rx-btn-outline" onClick={onCerrar}>Cerrar</button>
