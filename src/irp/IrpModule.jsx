@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Landmark, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, ChevronDown, FileDown, Landmark, Plus, RefreshCw, Save, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
 import { useClientsData, useClientsMeta } from '../context/ClientsContext';
 import { ClienteSelect } from '../comun/ClienteSelect';
 import { clientesDeFilas, sinAcentos } from '../comun/clientes';
 import MoneyInput from '../iva/MoneyInput';
-import { CLASES_IE, MANUALES_515, OPERACIONES_516, RUBROS_516, RUBROS_EGRESO, RUBROS_INGRESO, liquidar515, liquidar516, sumarAnio } from './irpCore.js';
+import { fechaLarga } from '../iva/ivaCore.js';
+import { getIvaConfig } from '../iva/ivaConfigCache';
+import ExportarRg90Anual from './ExportarRg90Anual';
+import { descargarPdfIrp } from './irpPdf.js';
+import { CLASES_IE, MANUALES_515, vencimientoIrp, OPERACIONES_516, RUBROS_516, RUBROS_EGRESO, RUBROS_INGRESO, liquidar515, liquidar516, sumarAnio } from './irpCore.js';
 import '../libros/libros.css';
 import '../comprobantes/comprobantes.css';
 import './irp.css';
@@ -27,6 +31,13 @@ function resumenDe(l515, l516) {
     rgc: { impuesto: l516.c[130] || 0, pagar: l516.aPagar || 0 },
   };
 }
+const ahora = () => Date.now();
+const diasHasta = (fecha) => {
+  const hoy = new Date();
+  const a = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  return Math.round((fecha - a) / 86400000);
+};
+
 const textoResultado = (r) => {
   if (!r || (!r.rsp && !r.rgc)) return '';
   const partes = [];
@@ -49,6 +60,10 @@ export default function IrpModule({ withDesktopSidebar = false }) {
   const [pestana, setPestana] = useState('515');
   const [verMeses, setVerMeses] = useState(false);
   const [buscar, setBuscar] = useState('');
+  const [exportar, setExportar] = useState(false);
+  const [config, setConfig] = useState(null);
+  const [previo, setPrevio] = useState({ clave: '', l515: null, doc: null }); // IRP del año anterior
+  useEffect(() => { let v = true; getIvaConfig().then((c) => { if (v) setConfig(c); }).catch(() => {}); return () => { v = false; }; }, []);
 
   const clientesMap = useMemo(() => clientesDeFilas(assignedRows, headers, nameKey, rucKey), [assignedRows, headers, nameKey, rucKey]);
   const clientes = useMemo(() => [...clientesMap.values()].sort((a, b) => a.nombre.localeCompare(b.nombre)), [clientesMap]);
@@ -75,10 +90,39 @@ export default function IrpModule({ withDesktopSidebar = false }) {
   }, [ruc, anio]);
   useEffect(() => { cargarCliente(); }, [cargarCliente]);
 
+  // IRP del año anterior: para ofrecer traer el saldo a favor (44 → 40) y la
+  // pérdida arrastrable por inmueble (39 → 34).
+  useEffect(() => {
+    if (!ruc) return undefined;
+    let vivo = true;
+    const k = `${ruc}|${anio}`;
+    api.irp.leer(ruc, anio - 1)
+      .then((r) => {
+        if (!vivo) return;
+        const ant = r.doc ? liquidar515(sumarAnio(r.comprobantes).casillas, r.doc.rsp || {}) : null;
+        setPrevio({ clave: k, l515: ant, doc: r.doc });
+      })
+      .catch(() => { if (vivo) setPrevio({ clave: k, l515: null, doc: null }); });
+    return () => { vivo = false; };
+  }, [ruc, anio]);
+
   const listo = datos.clave === clave && !!clave;
   const suma = useMemo(() => sumarAnio(listo ? datos.comprobantes : []), [listo, datos.comprobantes]);
   const l515 = useMemo(() => liquidar515(suma.casillas, doc.rsp), [suma, doc.rsp]);
   const l516 = useMemo(() => liquidar516(doc.rgc.ops, doc.rgc), [doc.rgc]);
+
+  const venc = cliente ? vencimientoIrp(config, cliente.ruc, anio) : null;
+  // Traspaso del año anterior: sólo si hay algo para traer y difiere.
+  const ant = previo.clave === clave ? previo.l515 : null;
+  const traer = ant && listo ? {
+    c40: ant[44] || 0,
+    c34: ant[39] || 0,
+  } : null;
+  const hayTraspaso = traer && ((traer.c40 && Number(doc.rsp.c40 || 0) !== traer.c40) || (traer.c34 && Number(doc.rsp.c34 || 0) !== traer.c34));
+  const aplicarTraspaso = () => {
+    setDoc((d) => ({ ...d, rsp: { ...d.rsp, ...(traer.c40 ? { c40: traer.c40 } : {}), ...(traer.c34 ? { c34: traer.c34 } : {}) } }));
+    setSucio(true);
+  };
 
   const mostrar = (t) => { setAviso(t); setTimeout(() => setAviso(''), 3500); };
   const setRsp = (campo, valor) => { setDoc((d) => ({ ...d, rsp: { ...d.rsp, [campo]: valor } })); setSucio(true); };
@@ -89,7 +133,7 @@ export default function IrpModule({ withDesktopSidebar = false }) {
     if (!cliente) return;
     setGuardando(true);
     try {
-      const limpio = { ...doc, rgc: { ...doc.rgc, ops: doc.rgc.ops.filter((o) => Number(o.precio) > 0) }, actualizado: Date.now() };
+      const limpio = { ...doc, rgc: { ...doc.rgc, ops: doc.rgc.ops.filter((o) => Number(o.precio) > 0) }, actualizado: ahora() };
       await api.irp.guardar(cliente.ruc, anio, cliente.nombre, limpio, resumenDe(l515, l516));
       setSucio(false);
       mostrar('IRP guardado');
@@ -186,6 +230,7 @@ export default function IrpModule({ withDesktopSidebar = false }) {
               <button type="button" className={x.ruc === ruc ? 'is-on' : ''} onClick={() => { if (!sucio || window.confirm('Hay cambios sin guardar. ¿Cambiar de cliente igual?')) { setRuc(x.ruc); setSucio(false); } }}>
                 <span className="irp-l-nom">{x.nombre}</span>
                 <span className="irp-l-det">{x.n ? `${x.n} comprobante${x.n === 1 ? '' : 's'}` : 'Sin comprobantes'}{x.resumen ? ` · ${textoResultado(x.resumen)}` : ''}</span>
+                {(() => { const v = vencimientoIrp(config, x.ruc, anio); return v ? <span className="irp-l-det">Vence {v.fecha.toLocaleDateString('es-PY', { day: '2-digit', month: '2-digit', year: 'numeric' })}</span> : null; })()}
                 {x.estado && <span className={`irp-estado is-${x.estado}`}>{ESTADOS[x.estado] || x.estado}</span>}
               </button>
             </li>
@@ -199,12 +244,24 @@ export default function IrpModule({ withDesktopSidebar = false }) {
             <div>
               <h2>{cliente.nombre}</h2>
               <span className="irp-ruc">RUC {cliente.ruc}{cliente.dv ? '-' + cliente.dv : ''} · Ejercicio {anio}</span>
+              {venc && (
+                <span className={`irp-venc ${doc.estado !== 'pres' && diasHasta(venc.fecha) < 0 ? 'is-vencido' : ''}`}>
+                  <CalendarClock size={14} aria-hidden="true" /> Vence el {fechaLarga(venc.fecha)}{venc.inhabil ? ' (cae en día inhábil: pasa al siguiente hábil)' : ''}
+                  {doc.estado !== 'pres' && (() => { const n = diasHasta(venc.fecha); return n < 0 ? ` · vencido hace ${-n} día${n === -1 ? '' : 's'}` : n <= 30 ? ` · faltan ${n} día${n === 1 ? '' : 's'}` : ''; })()}
+                </span>
+              )}
             </div>
             <div className="irp-acciones">
               <label className="irp-est-lbl" htmlFor="irp-estado">Estado</label>
               <select id="irp-estado" value={doc.estado} onChange={(e) => { setDoc((d) => ({ ...d, estado: e.target.value })); setSucio(true); }}>
                 {Object.entries(ESTADOS).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
               </select>
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => setExportar(true)} disabled={!listo} title="Registro anual de comprobantes (956) para importar en Marangatu">
+                <Upload size={15} aria-hidden="true" /> Marangatu
+              </button>
+              <button type="button" className="rx-btn rx-btn-outline" onClick={() => descargarPdfIrp({ cliente, anio, l515, l516, doc, venc })} disabled={!listo} title="PDF del 515 y del 516">
+                <FileDown size={15} aria-hidden="true" /> PDF
+              </button>
               <button type="button" className="rx-btn rx-btn-primary irp-guardar" onClick={guardar} disabled={guardando || !listo || !sucio}>
                 <Save size={15} aria-hidden="true" /> {guardando ? 'Guardando…' : sucio ? 'Guardar' : 'Guardado'}
               </button>
@@ -213,6 +270,17 @@ export default function IrpModule({ withDesktopSidebar = false }) {
           {datos.error && <div className="lb-error" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {datos.error}</div>}
           {!listo && !datos.error && <div className="lb-cargando"><RefreshCw size={16} className="animate-spin" aria-hidden="true" /> Leyendo los comprobantes del año…</div>}
 
+          {listo && hayTraspaso && (
+            <div className="irp-traspaso" role="status">
+              <span>
+                En el IRP {anio - 1} quedó {traer.c40 ? <>un <b>saldo a favor de Gs. {gs(traer.c40)}</b> (casilla 44)</> : null}
+                {traer.c40 && traer.c34 ? ' y ' : ''}
+                {traer.c34 ? <>una <b>pérdida arrastrable de Gs. {gs(traer.c34)}</b> (casilla 39)</> : null}.
+                {' '}¿Pasarlo a este año (casillas {[traer.c40 ? '40' : '', traer.c34 ? '34' : ''].filter(Boolean).join(' y ')})?
+              </span>
+              <button type="button" className="rx-btn rx-btn-primary" onClick={aplicarTraspaso}>Traer</button>
+            </div>
+          )}
           {listo && (
             <>
               <div className="irp-resumen">
@@ -406,6 +474,9 @@ export default function IrpModule({ withDesktopSidebar = false }) {
             </>
           )}
         </section>
+      )}
+      {exportar && cliente && listo && (
+        <ExportarRg90Anual comprobantes={datos.comprobantes} cliente={cliente} anio={anio} onCerrar={() => setExportar(false)} />
       )}
       {aviso && <div className="lb-toast" role="status">{aviso}</div>}
     </main>

@@ -107,3 +107,9 @@
 .irp-val .cp-monto { margin-left: auto; display: block; }
 .irp-mini { width: 130px; min-height: 28px; font-weight: 600; }
 .irp-manual .irp-cas::after { content: '✎'; margin-left: 4px; font-size: 10px; color: var(--rx-muted); }
+.irp-venc { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: var(--rx-fs-xs, 13px); color: var(--rx-ink); }
+.irp-venc.is-vencido { color: #b42318; font-weight: 700; }
+.irp-traspaso { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--rx-brand-soft, rgba(37, 99, 235, 0.1)); font-size: var(--rx-fs-sm, 14px); }
+.irp-check { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 4px 0; }
+.irp-rg90-resumen { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 560px) { .irp-rg90-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

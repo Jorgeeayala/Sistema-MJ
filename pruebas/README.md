@@ -65,6 +65,7 @@ original.
 | CAMBIO-31 | Compras: «Crédito fiscal deducible» 100% / 50% / 30% (Decreto 8175/2022), sólo clientes con IVA sin IRE ni IRP; al 120 pasa sólo la parte deducible; al elegirlo se imputa sólo a IVA; se recuerda por proveedor | En prueba | No |
 | CAMBIO-32 | Carga a mano en Comprobantes → el cuadro del IVA del cliente y mes se crea o actualiza solo (aviso si está presentado o tocado a mano); el 30%/50% se aplica a la gravada del 10% y 5%; sólo cuenta lo imputado a IVA | En prueba | No |
 | CAMBIO-33 | Apartado IRP: formulario 515 que se llena solo con lo imputado a IRP-RSP y formulario 516 con operaciones de capital; en Comprobantes, casilla del 515 y tipo «Otro ingreso / egreso» | En prueba | No |
+| CAMBIO-34 | IRP: vencimiento por cliente, archivo anual para Marangatu (956), PDF del 515/516, traspaso de saldos del año anterior y bloque IRP en el aviso diario de marzo | En prueba | No |
 | CAMBIO-33 | Vencimientos IVA: el editor espera las liquidaciones antes de abrirse (entrando desde la ficha del cliente arrancaba en blanco, «Pendiente», y podía pisar lo guardado); el «Presentado» del IVA cuenta en Estadísticas y Clientes | En prueba | No |
 
 ### CAMBIO-1 · Ficha del cliente y Buzón
@@ -856,4 +857,32 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
   - Vencimientos del IRP en el aviso diario.
   - PDF del formulario.
 - **Ajuste visual:** las casillas que se cargan a mano (40, 41, 42, 49, 34, 36, 102 y los ajustes) ya no aparecen como recuadros blancos del navegador. Usan el fondo suave del tema (claro u oscuro), el «0» en gris y un borde de color al escribir. El número de la casilla lleva un ✎ para indicar que se carga a mano. Revisado en tema oscuro.
+
+### CAMBIO-34 · IRP para la temporada: vencimientos, archivo anual, PDF y saldos
+
+- **Vencimiento:**
+  - El 515 y el 516 vencen en marzo del año siguiente, el día de la terminación del RUC (calendario perpetuo; DNIT, Preguntas frecuentes y calendarios de marzo). Se calcula con la misma función que el IVA (`vencimientoIrp` en `irpCore.js`, el IVA de febrero del año siguiente).
+  - La ficha muestra «Vence el …», si cae en día inhábil (según los feriados configurados, p. ej. Jueves Santo 2027) y cuántos días faltan o hace cuánto venció. En la lista va la fecha de cada cliente.
+- **Archivo anual para Marangatu (obligación 956):** botón «Marangatu» en la ficha del IRP.
+  - Registro 3, **ingresos** (15 columnas): 203, 208 y 210. Gravado y no gravado; en 208, mes/año y RUC del empleador.
+  - Registro 4, **egresos** (18 columnas): 201 a 211. En 206 y 208, mes/año; cuenta y banco para 207 y 211; empleador IPS para 206; identificación 17 para 202; «especificar» para 209.
+  - **Facturas imputadas a IRP:** se incluyen sólo si el cliente no registra IVA (si alguna factura del año se imputó a IVA, ya van cada mes); se puede cambiar con una casilla.
+  - Muestra cuántos van y lo que Marangatu rechazaría, con el motivo.
+  - Nombre `RUC_REG_AAAA_V0001.zip`; el número cambia en cada descarga.
+- **PDF:** botón «PDF». El 515 casilla por casilla, con el resultado resaltado, y el 516 si hay operaciones. Pie: «Liquidación de control preparada por el estudio. No reemplaza la declaración presentada en Marangatu».
+- **Saldos del año anterior:** al abrir un IRP, si en el ejercicio anterior quedó saldo a favor (casilla 44) o pérdida arrastrable por inmueble (39), aparece «¿Pasarlo a este año (casillas 40 y 34)?» con el botón **Traer**.
+- **Aviso diario** (`AppsScript-AvisoDiario.gs`): cuando alguno de los días cae en marzo, suma el bloque «IRP AAAA (515 / 516)».
+  - Por día: «Hoy 09/03 · VENC. 1: 2 sin presentar de 5 (nombres)», o «todo presentado».
+  - Más «Vencidos sin presentar: N».
+  - Los clientes salen de la hoja «IRP» y de los comprobantes imputados a IRP del año.
+  - Fuera de marzo no cambia nada.
+- **Prueba hecha:**
+  - Archivo anual (Node): salario, otro ingreso con cédula, diezmo, IPS, tarjeta, transferencia sin cuenta (error), comprobante del exterior; facturas con y sin «incluir»; columnas y nombre correctos.
+  - Aviso (Node, con datos simulados): 08/03/2027 → un vencimiento mañana y 1 vencido; 12/03 → 3 vencidos; febrero → nada.
+  - Pantalla (Playwright):
+    - Vencimiento «jueves 25 de marzo de 2027 (cae en día inhábil…)», que es Jueves Santo.
+    - Archivo anual con salario e IPS, y la tarjeta sin banco en «Para corregir»; descarga `80000999_REG_2026_V0001.zip` con las 2 filas correctas.
+    - PDF descargado y revisado.
+    - IRP 2025 con 1.500.000 a favor y 2.000.000 de pérdida → en 2026 aparece el traspaso; al traer quedan 40 y 34 cargados, la pérdida compensa el 20% de la renta (930.000) y el saldo a favor queda en 1.202.400.
+- **Hay que actualizar:** `AppsScript-AvisoDiario.gs`.
 

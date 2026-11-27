@@ -15,6 +15,15 @@
 //    por lo que exceda.
 
 import { calcular } from '../comprobantes/comprobantesCore.js';
+import { lastDigit, vencAuto } from '../iva/ivaCore.js';
+
+// Vencimiento del 515/516 del ejercicio `anio`: marzo del año siguiente, el
+// día de la terminación del RUC (calendario perpetuo), como el IVA de febrero.
+export function vencimientoIrp(config, ruc, anio) {
+  const t = lastDigit(ruc);
+  if (t === null) return null;
+  return vencAuto(config || {}, t, `${Number(anio) + 1}-02`);
+}
 
 // ── Casillas del 515 a las que puede ir un comprobante ──────────────────
 export const RUBROS_INGRESO = {

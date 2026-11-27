@@ -240,3 +240,110 @@ export function siguienteId(base, periodo) {
   try { localStorage.setItem(CLAVE_ID, JSON.stringify(m)); } catch { /* sin almacenamiento */ }
   return 'V' + String(n).padStart(4, '0');
 }
+
+// ── Registro ANUAL (obligación 956, IRP-RSP) ─────────────────────────────
+// Ingresos (registro 3, 15 columnas) y egresos (registro 4, 18 columnas)
+// de los comprobantes «Otro ingreso / egreso», más —si el cliente no tiene
+// IVA, que ya los registra cada mes— sus facturas de venta y compra
+// imputadas a IRP-RSP. Nombre: <RUC sin DV>_REG_AAAA_<id>.
+const fechaMa = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+const enGs = (c, n) => Math.round((Number(n) || 0) * (c.moneda === 'USD' ? Number(c.cambio) || 0 : 1));
+
+export function filaIngresoEgreso(c) {
+  const errores = [];
+  const clase = Number(c.clase);
+  const ingreso = c.op !== 'compra';
+  const imp = c.imputa || {};
+  if (!clase) errores.push('Falta qué comprobante es.');
+  if (!c.fecha) errores.push('Falta la fecha.');
+  else if (c.fecha < '2021-01-01') errores.push('Marangatu no acepta fechas anteriores al 01/01/2021.');
+  const total = enGs(c, c.monto);
+  if (!(total > 0)) errores.push('El monto tiene que ser mayor a cero.');
+  if (c.moneda === 'USD' && !(Number(c.cambio) > 0)) errores.push('Falta el tipo de cambio.');
+  const porPeriodo = clase === 208 || clase === 206;
+  const fecha = porPeriodo ? fechaMa(c.fecha) : fechaDma(c.fecha);
+  const asoc = { numero: '', timbrado: '' };
+  if (clase === 201 || clase === 203) {
+    const a = asociadoDe(c);
+    if (!numeroValido(a.numero)) errores.push('Falta el número de la factura a crédito (001-001-0000001).');
+    if (!/^\d{8}$/.test(a.timbrado)) errores.push('Falta el timbrado (8 dígitos) de la factura a crédito.');
+    Object.assign(asoc, a);
+  }
+  if (ingreso) {
+    if (![203, 208, 210].includes(clase)) errores.push('Ese tipo de comprobante no es de ingresos.');
+    const id = identificacion(c.ruc);
+    if (clase === 208 && id.tipo !== 11) errores.push('En la liquidación de salario va el RUC del empleador (con DV).');
+    if (clase === 210 && ![11, 12, 13].includes(id.tipo)) errores.push('Falta el RUC o la cédula de quien pagó.');
+    if (clase !== 208 && !c.numero) errores.push('Falta el número del comprobante.');
+    if (clase === 210 && !c.especificar) errores.push('Falta especificar qué documento es.');
+    if (!(imp.irp || imp.ire)) errores.push('Marcá IRP-RSP (o IRE).');
+    if (errores.length) return { registro: 3, errores };
+    const gravado = clase === 203 ? 0 : Math.min(total, enGs(c, c.gravado));
+    const noGravado = clase === 203 ? 0 : total - gravado;
+    return {
+      registro: 3,
+      campos: [3, clase, fecha, clase === 208 ? '' : limpio(c.numero, 40), id.tipo, id.numero, limpio(c.nombre, 250),
+        gravado, noGravado, total, sn(imp.ire), sn(imp.irp), clase === 210 ? limpio(c.especificar, 80) : '', asoc.numero, asoc.timbrado],
+    };
+  }
+  if (![201, 202, 204, 205, 206, 207, 208, 209, 211].includes(clase)) errores.push('Ese tipo de comprobante no es de egresos.');
+  const sinId = [206, 207, 211].includes(clase);
+  let id = sinId ? { tipo: '', numero: '' } : identificacion(c.ruc);
+  if (clase === 202) id = { tipo: 17, numero: String(c.ruc || '').replace(/\s+/g, '').slice(0, 20) || 'X' };
+  if ((clase === 204 || clase === 205) && id.tipo !== 11) errores.push('Va el RUC (con DV) de la entidad.');
+  if (!sinId && id.tipo === 15) errores.push('Falta a quién se pagó (RUC o cédula).');
+  if (![205, 206, 207, 208].includes(clase) && !c.numero) errores.push('Falta el número del comprobante o de la transacción.');
+  if ((clase === 207 || clase === 211) && (!c.cuenta || !c.banco)) errores.push('Faltan el número de cuenta o tarjeta y el banco.');
+  if (clase === 206 && !c.empleadorIps) errores.push('Falta el número de empleador de IPS.');
+  if (clase === 209 && !c.especificar) errores.push('Falta especificar qué documento es.');
+  const imputa = imp.irp || imp.ire || (clase === 207 && imp.iva);
+  if (!imputa) errores.push('Marcá IRP-RSP (o IRE).');
+  if (errores.length) return { registro: 4, errores };
+  return {
+    registro: 4,
+    campos: [4, clase, fecha, [205, 206, 207, 208].includes(clase) ? '' : limpio(c.numero, 40), id.tipo, id.numero,
+      limpio(c.nombre, 250), total, sn(clase === 207 && imp.iva), sn(imp.ire), sn(imp.irp), 'N',
+      clase === 207 || clase === 211 ? limpio(c.cuenta, 40) : '', clase === 207 || clase === 211 ? limpio(c.banco, 80) : '',
+      clase === 206 ? limpio(c.empleadorIps, 20) : '', clase === 209 ? limpio(c.especificar, 80) : '', asoc.numero, asoc.timbrado],
+  };
+}
+
+// ¿El cliente registra IVA? (si alguna factura del año se imputó a IVA, ya
+// registra sus facturas cada mes y no van de nuevo en el anual).
+export const tieneIva = (lista) => (lista || []).some((c) => !esRecibo(c) && !esIE(c) && c.imputa && c.imputa.iva);
+
+export function armarRg90Anual(lista, { ruc, anio, incluirFacturas }) {
+  const ok = [];
+  const conErrores = [];
+  let facturasOmitidas = 0;
+  for (const c of lista || []) {
+    if (esRecibo(c) || !c.imputa) continue;
+    if (String(c.fecha || '').slice(0, 4) !== String(anio)) continue;
+    if (esIE(c)) {
+      if (!(c.imputa.irp || c.imputa.ire)) continue;
+      const r = filaIngresoEgreso(c);
+      if (r.errores) conErrores.push({ c, errores: r.errores });
+      else ok.push({ c, registro: r.registro, campos: r.campos });
+      continue;
+    }
+    if (!c.imputa.irp) continue;
+    if (!incluirFacturas) { facturasOmitidas += 1; continue; }
+    const r = filaRg90(c);
+    if (r.errores) conErrores.push({ c, errores: r.errores });
+    else ok.push({ c, registro: r.registro, campos: r.campos });
+  }
+  ok.sort((a, b) => a.registro - b.registro || String(a.c.fecha).localeCompare(String(b.c.fecha)) || String(a.c.numero || '').localeCompare(String(b.c.numero || '')));
+  const cuenta = (n) => ok.filter((x) => x.registro === n).length;
+  return {
+    ok,
+    conErrores,
+    facturasOmitidas,
+    ventas: cuenta(1),
+    compras: cuenta(2),
+    ingresos: cuenta(3),
+    egresos: cuenta(4),
+    base: String(ruc || '').replace(/-\d$/, '').replace(/\D/g, ''),
+  };
+}
+
+export const nombreArchivoAnual = (base, anio, ident) => `${base}_REG_${anio}_${ident}`;
