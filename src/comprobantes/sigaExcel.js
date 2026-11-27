@@ -5,11 +5,16 @@
 // esperar a que estén registrados en Marangatu.
 //
 // Parte de lo que ya armó la RG 90 (armarRg90): las mismas validaciones y los
-// mismos montos. Igual que en el archivo de Marangatu:
+// mismos montos. Una diferencia con Marangatu: el RUC del informado va CON
+// DV («80163033-9»). SIGA reconoce sin DV sólo los RUC de su padrón interno;
+// los proveedores dados de alta a mano los busca por el RUC completo (probado
+// en SIGA). Igual que en el archivo de Marangatu:
 //  · RUC, timbrado, número y fechas van como texto; los montos, como números.
 //  · Los gravados llevan el IVA incluido; el IVA es gravado/11 y gravado/21.
 //  · Compras y ventas van en archivos separados, porque en SIGA se importan
 //    por separado.
+
+import { dvRuc } from './comprobantesCore.js';
 
 export const COLUMNAS_SIGA = [
   'RUC del Informante',
@@ -70,6 +75,13 @@ const TIPO_COMPROBANTE = {
 
 const siNo = (v) => (v === 'S' ? 'SI' : 'NO');
 
+// RUC con DV (tipo 11). Se toma el DV cargado; si no viene, se calcula.
+function rucConDv(idTipo, idNumero, ruc) {
+  if (idTipo !== 11) return String(idNumero);
+  const m = String(ruc || '').trim().match(/-(\d)$/);
+  return `${idNumero}-${m ? m[1] : dvRuc(idNumero)}`;
+}
+
 // «2026-11-03T…» o «2026-11-03» → «03/11/2026»; si no se entiende, hoy.
 function fechaRegistro(cargadoEl, hoy) {
   const m = String(cargadoEl || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -94,7 +106,7 @@ export function filaSiga({ c, registro, campos }, informante, hoy = new Date()) 
   return [
     informante.ruc,
     informante.nombre,
-    String(idNumero),
+    rucConDv(idTipo, idNumero, c.ruc),
     TIPO_ID[idTipo] || 'RUC',
     nombre,
     compra ? 'COMPRAS' : 'VENTAS',

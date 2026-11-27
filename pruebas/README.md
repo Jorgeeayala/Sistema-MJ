@@ -899,5 +899,5 @@ Es la primera etapa del plan para cargar distintos tipos de documento. Cada comp
 - **Prueba hecha:** un Excel real de Marangatu (40 compras de enero 2026) se leyó con el lector del sistema, se volvió a exportar y se comparó celda por celda.
   - Encabezados y 40 filas iguales.
   - Diferencias sólo de montos: Marangatu guarda decimales y el sistema los redondea a guaraníes. En algunas facturas electrónicas el total de Marangatu no es la suma de sus columnas; el sistema manda la suma.
-- **Falta:** importar un archivo en SIGA, en una empresa de prueba.
+- **Ajuste (probado en SIGA):** el RUC del informado va **con DV** (`80163033-9`). Sin DV, SIGA sólo reconoce los RUC de su padrón interno; los proveedores dados de alta a mano en «Definición de Proveedores» los busca por el RUC completo y, si no, deja la razón social en blanco. Con DV y el proveedor cargado, la migración los reconoce. Hay que dar de alta en SIGA, una vez, los proveedores que no tiene.
 
