@@ -216,6 +216,58 @@ function adLiquidaciones(periodo) {
   return out;
 }
 
+// ── IRP ANUAL (515 / 516) ──────────────────────────────────────────────
+// Vence en marzo del año siguiente, el mismo día que el IVA según la
+// terminación del RUC (calendario perpetuo). Clientes del IRP de un año: los
+// que tienen IRP guardado (hoja «IRP», de AppsScript-Irp.gs) o comprobantes
+// imputados a IRP en ese año. { ruc: { nombre, estado } }
+function adClientesIrp(anio) {
+  const out = {};
+  if (typeof ensureIrpSheet === 'function' && typeof irpFilas_ === 'function') {
+    irpFilas_(ensureIrpSheet()).forEach(function (x) {
+      if (x.anio === String(anio)) out[x.ruc] = { nombre: x.cliente || x.ruc, estado: x.estado || 'pend' };
+    });
+  }
+  if (typeof ensureComprobantesSheet === 'function') {
+    const valores = ensureComprobantesSheet().getDataRange().getValues();
+    for (let i = 1; i < valores.length; i++) {
+      const r = valores[i];
+      if (String(r[3]).slice(0, 4) !== String(anio)) continue;
+      const ruc = String(r[1] || '').replace(/\D/g, '');
+      if (!ruc || out[ruc]) continue;
+      const json = r.slice(COMPROBANTES_COL_DATOS - 1).map(function (t) { return String(t || ''); }).join('');
+      let lista = [];
+      try { lista = JSON.parse(json || '[]') || []; } catch (e) { continue; }
+      if (lista.some(function (c) { return c && c.imputa && c.imputa.irp; })) out[ruc] = { nombre: String(r[2] || ruc), estado: 'none' };
+    }
+  }
+  return out;
+}
+
+// Sólo cuando alguno de los días del aviso cae en marzo (o hay vencidos de
+// marzo sin presentar en ese mes).
+function adCalcularIrp(hoy, dias) {
+  const enMarzo = dias.concat([hoy]).some(function (d) { return d.getMonth() === 2; });
+  if (!enMarzo) return null;
+  const anio = hoy.getFullYear() - 1;
+  const porFecha = {};
+  const vencidos = [];
+  let total = 0;
+  const clientes = adClientesIrp(anio);
+  Object.keys(clientes).forEach(function (ruc) {
+    const t = adUltimoDigito(ruc);
+    if (t === null) return;
+    total++;
+    const c = clientes[ruc];
+    const fecha = new Date(anio + 1, 2, 7 + 2 * t);
+    const item = { nombre: c.nombre, digito: t, estado: c.estado, fecha: fecha };
+    const clave = adIso(fecha);
+    if (dias.some(function (d) { return adIso(d) === clave; })) (porFecha[clave] = porFecha[clave] || []).push(item);
+    else if (clave < adIso(hoy) && c.estado !== 'pres' && hoy.getMonth() === 2) vencidos.push(item);
+  });
+  return { anio: anio, porFecha: porFecha, vencidos: vencidos, total: total };
+}
+
 // ── ARMADO DEL MENSAJE ─────────────────────────────────────────────────
 function adGs(n) {
   return Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -275,7 +327,9 @@ function adCalcularAviso(hoy) {
     });
   });
 
-  return { hoy: hoy, dias: dias, porFecha: porFecha, vencidos: vencidos, avisosDatos: avisosDatos };
+  let irp = null;
+  try { irp = adCalcularIrp(hoy, dias); } catch (e) { avisosDatos.push('No pude leer los IRP: ' + e.message); }
+  return { hoy: hoy, dias: dias, porFecha: porFecha, vencidos: vencidos, avisosDatos: avisosDatos, irp: irp };
 }
 
 function adAgruparPorEncargado(items) {
@@ -342,10 +396,31 @@ function adArmarMensaje(datos) {
     lineas.push(adConteoPorEncargado(datos.vencidos));
   }
 
+  // IRP del año anterior (marzo).
+  const irp = datos.irp;
+  if (irp && irp.total) {
+    const bloque = [];
+    datos.dias.forEach(function (d, idx) {
+      const items = irp.porFecha[adIso(d)] || [];
+      if (!items.length) return;
+      const pend = items.filter(function (it) { return it.estado !== 'pres'; });
+      const titulo = idx === 0 ? 'Hoy' : idx === 1 ? 'Mañana' : AD_DIAS_SEMANA[d.getDay()];
+      bloque.push(titulo + ' ' + adFechaCorta(d) + ' · VENC. ' + items[0].digito + ': ' +
+        (pend.length ? pend.length + ' sin presentar de ' + items.length + ' (' + pend.slice(0, AD_MAX_A_PAGAR).map(function (it) { return it.nombre; }).join(', ') +
+          (pend.length > AD_MAX_A_PAGAR ? ' y ' + (pend.length - AD_MAX_A_PAGAR) + ' más' : '') + ')' : 'todo presentado ✅'));
+    });
+    if (irp.vencidos.length) bloque.push('Vencidos sin presentar: ' + irp.vencidos.length);
+    if (bloque.length) {
+      hayAlgo = true;
+      lineas.push('', '*IRP ' + irp.anio + ' (515 / 516)*');
+      bloque.forEach(function (l) { lineas.push(l); });
+    }
+  }
+
   if (!hayAlgo) return null;
 
   datos.avisosDatos.forEach(function (a) { lineas.push('', '⚠️ ' + a); });
-  lineas.push('', '_Detalle en Sistema MJ → Vencimientos IVA_');
+  lineas.push('', '_Detalle en Sistema MJ → Vencimientos IVA' + (irp && irp.total ? ' e IRP' : '') + '_');
 
   let texto = lineas.join('\n');
   if (texto.length > AD_MAX_CARACTERES) texto = texto.slice(0, AD_MAX_CARACTERES - 2).replace(/\n[^\n]*$/, '') + '\n…';

@@ -8,7 +8,12 @@
 import { LIST_BY } from '../iva/ivaCore.js';
 
 export const OPERACIONES = { venta: 'Venta', compra: 'Compra' };
-export const TIPOS = { factura: 'Factura', nc: 'Nota de crédito', recibo: 'Recibo de dinero' };
+export const TIPOS = { factura: 'Factura', nc: 'Nota de crédito', recibo: 'Recibo de dinero', ie: 'Otro ingreso / egreso' };
+// Comprobantes de ingresos y egresos que no son facturas (liquidación de
+// salario, extracto de IPS o de tarjeta, transferencias, diezmos…): van al
+// IRP. La clase es el código de la Tabla 4 de la RG 90 (201 a 211).
+export const esIE = (c) => c && c.tipo === 'ie';
+const CLASES_IE_VALIDAS = [201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211];
 // Recibos: quién lo emite. «cliente» = el cliente cobra (lo emite él);
 // «tercero» = el cliente pagó y le dieron el recibo; «estudio» = honorarios
 // que cobra el estudio al cliente.
@@ -52,7 +57,15 @@ export function comprobanteVacio(base = {}) {
     asociado: '',
     timbradoAsociado: '',
     deducible: 100,
+    rubroIrp: '',
     nota: '',
+    // Otro ingreso / egreso (IRP)
+    clase: base.clase || '',
+    gravado: '',
+    especificar: '',
+    cuenta: '',
+    banco: '',
+    empleadorIps: '',
     // Recibos
     emisor: base.emisor || 'cliente',
     monto: '',
@@ -78,7 +91,28 @@ export function normalizar(c) {
     nota: txt(c.nota, 200),
   };
   let out;
-  if (tipo === 'recibo') {
+  if (tipo === 'ie') {
+    const imp = c.imputa || {};
+    const clase = CLASES_IE_VALIDAS.includes(Number(c.clase)) ? Number(c.clase) : 0;
+    const op = c.op === 'compra' ? 'compra' : 'venta';
+    const monto = num(c.monto);
+    out = {
+      ...comunes,
+      op,
+      clase,
+      numero: txt(c.numero, 40),
+      monto,
+      gravado: op === 'venta' ? Math.min(num(c.gravado), monto) : 0,
+      rubroIrp: Number(c.rubroIrp) || '',
+      especificar: txt(c.especificar, 80),
+      cuenta: txt(c.cuenta, 40),
+      banco: txt(c.banco, 80),
+      empleadorIps: txt(c.empleadorIps, 20),
+      asociado: clase === 201 || clase === 203 ? txt(c.asociado, 40) : '',
+      timbradoAsociado: clase === 201 || clase === 203 ? String(c.timbradoAsociado ?? '').replace(/\D/g, '').slice(0, 8) : '',
+      imputa: { iva: clase === 207 && !!imp.iva, ire: !!imp.ire, irp: !!imp.irp },
+    };
+  } else if (tipo === 'recibo') {
     const emisor = EMISORES[c.emisor] ? c.emisor : 'cliente';
     out = {
       ...comunes,
@@ -114,6 +148,7 @@ export function normalizar(c) {
       asociado: tipo === 'nc' ? txt(c.asociado, 40) : '',
       timbradoAsociado: tipo === 'nc' ? String(c.timbradoAsociado ?? '').replace(/\D/g, '').slice(0, 8) : '',
       deducible: pctDeducible({ ...c, tipo }),
+      rubroIrp: imp.irp ? Number(c.rubroIrp) || '' : '',
     };
   }
   if (c.cargadoPor) out.cargadoPor = txt(c.cargadoPor, 80);
@@ -190,7 +225,7 @@ export function pctDeducible(c) {
 
 export function calcular(c) {
   const f = c.moneda === 'USD' ? Number(c.cambio) || 0 : 1;
-  if (esRecibo(c)) {
+  if (esRecibo(c) || esIE(c)) {
     const total = Math.round((Number(c.monto) || 0) * f);
     return { g10: 0, g5: 0, ex: 0, iva10: 0, iva5: 0, base10: 0, base5: 0, iva: 0, total, pct: 100, g10Ded: 0, g5Ded: 0, ivaDeducible: 0 };
   }
@@ -213,8 +248,15 @@ export function totales(lista) {
     compra: { cantidad: 0, total: 0, iva: 0, g10: 0, g5: 0, ex: 0 },
   };
   t.recibos = { emitidos: { cantidad: 0, total: 0 }, recibidos: { cantidad: 0, total: 0 } };
+  t.ie = { ingresos: { cantidad: 0, total: 0 }, egresos: { cantidad: 0, total: 0 } };
   for (const c of lista) {
     const k = calcular(c);
+    if (esIE(c)) {
+      const r = t.ie[c.op === 'compra' ? 'egresos' : 'ingresos'];
+      r.cantidad += 1;
+      r.total += k.total;
+      continue;
+    }
     if (esRecibo(c)) {
       const r = t.recibos[reciboEmitido(c) ? 'emitidos' : 'recibidos'];
       r.cantidad += 1;
@@ -260,7 +302,7 @@ export function aListasIva(lista) {
   const usados = [];
   const ordenados = [...lista].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '') || (a.numero || '').localeCompare(b.numero || ''));
   for (const c of ordenados) {
-    if (esRecibo(c) || !c.imputa || !c.imputa.iva) continue;
+    if (esRecibo(c) || esIE(c) || !c.imputa || !c.imputa.iva) continue;
     const k = calcular(c);
     const dest = casillas(c);
     const contraparte = [c.ruc, c.nombre].filter(Boolean).join(' ');
@@ -286,6 +328,7 @@ export function aListasIva(lista) {
 // formulario el RUC con su DV viene del padrón de TuRuc).
 export function revisar(c, lista = [], { sinDv = false } = {}) {
   if (esRecibo(c)) return revisarRecibo(c, lista, { sinDv });
+  if (esIE(c)) return revisarIE(c);
   const avisos = [];
   const errores = [];
   if (!c.fecha) errores.push('Falta la fecha.');
@@ -302,6 +345,26 @@ export function revisar(c, lista = [], { sinDv = false } = {}) {
   const dup = lista.find((x) => x.id !== c.id && x.op === c.op && x.tipo === c.tipo && x.numero === c.numero
     && (x.timbrado || '') === (c.timbrado || '') && String(x.ruc || '').replace(/\D/g, '') === String(c.ruc || '').replace(/\D/g, ''));
   if (dup && c.numero) errores.push('Ese comprobante ya está cargado este mes.');
+  return { errores, avisos };
+}
+
+function revisarIE(c) {
+  const avisos = [];
+  const errores = [];
+  const clase = Number(c.clase);
+  if (!clase) errores.push('Elegí qué comprobante es.');
+  if (!c.fecha) errores.push('Falta la fecha.');
+  if (!(Number(c.monto) > 0)) errores.push('Falta el monto.');
+  if (c.moneda === 'USD' && !(Number(c.cambio) > 0)) errores.push('Falta el tipo de cambio.');
+  if (c.op === 'venta' && Number(c.gravado) > Number(c.monto)) errores.push('Lo gravado no puede ser mayor que el total.');
+  const sinId = [206, 207, 211].includes(clase);
+  if (!sinId && !c.ruc && !c.nombre) errores.push(c.op === 'compra' ? 'Falta a quién se pagó.' : 'Falta quién pagó.');
+  if (![205, 206, 207, 208].includes(clase) && clase && !c.numero) avisos.push('Falta el número del comprobante.');
+  if ((clase === 209 || clase === 210) && !c.especificar) errores.push('Indicá qué documento es.');
+  if ((clase === 207 || clase === 211) && (!c.cuenta || !c.banco)) avisos.push('Marangatu pide el número de cuenta o tarjeta y el banco.');
+  if (clase === 206 && !c.empleadorIps) avisos.push('Marangatu pide el número de empleador de IPS.');
+  if ((clase === 201 || clase === 203) && !c.asociado) avisos.push('Indicá la factura a crédito que se paga o cobra.');
+  if (!c.imputa || !(c.imputa.irp || c.imputa.ire || c.imputa.iva)) avisos.push('No se imputa a ningún impuesto.');
   return { errores, avisos };
 }
 

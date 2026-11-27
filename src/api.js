@@ -613,6 +613,19 @@ export const api = {
   // Libros IVA de compras y ventas importados de SIGA (AppsScript-Libros.gs).
   // guardar() con un libro ya cargado (mismo cliente + mes + tipo) falla con
   // code LIBRO_EXISTE y error.details.existente; se repite con reemplazar.
+  // IRP anual por cliente (AppsScript-Irp.gs).
+  irp: {
+    listar: async (anio) => {
+      const data = await request({ action: 'irpListar', anio });
+      return { docs: data.docs || [], conIrp: data.conIrp || {} };
+    },
+    leer: async (ruc, anio) => {
+      const data = await request({ action: 'irpLeer', ruc, anio });
+      return { doc: data.doc || null, comprobantes: data.comprobantes || [] };
+    },
+    guardar: (ruc, anio, cliente, doc, resumen) => request({ action: 'irpGuardar', ruc, anio, cliente, doc, resumen }, { retries: 1 }),
+  },
+
   // Cotización del dólar publicada por la DNIT para el día anterior a `fecha`
   // (AppsScript-Cotizaciones.gs). Devuelve { fecha, compra, venta } o null.
   cotizaciones: {

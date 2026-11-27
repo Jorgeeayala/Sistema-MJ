@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, BookOpen, Clock, FileCode2, FileText, Menu, Receipt, UserCog, Users, X } from 'lucide-react';
+import { BarChart3, BookOpen, Clock, FileCode2, FileText, Landmark, Menu, Receipt, UserCog, Users, X } from 'lucide-react';
 
 // Pestañas fijas de la barra inferior (las de uso diario).
 const TABS = [
@@ -11,6 +11,7 @@ const TABS = [
 
 // El resto va en el menú ☰ de arriba a la izquierda, con el nombre completo.
 const MAS = [
+  { id: 'irp', label: 'IRP', description: 'Renta personal anual', Icon: Landmark },
   { id: 'libros', label: 'Libros IVA', description: 'Compras y ventas', Icon: BookOpen },
   { id: 'xml', label: 'XML / KuDE', description: 'Comprobantes e impresión', Icon: FileCode2 },
   { id: 'assign', label: 'Asignar clientes', description: 'Equipo y reparto', Icon: UserCog, requiresAssign: true },

@@ -392,6 +392,12 @@ function handleAvisosAction(action, body, sessionUser, sessionRole) {
   if (String(action).indexOf('comprobantes') === 0 && typeof handleComprobantesAction === 'function') {
     return handleComprobantesAction(action, body, sessionUser, sessionRole);
   }
+  // IRP anual: formularios 515 y 516 (AppsScript-Irp.gs).
+  if (String(action).indexOf('irp') === 0) {
+    return typeof handleIrpAction === 'function'
+      ? handleIrpAction(action, body, sessionUser, sessionRole)
+      : errorResponse('Falta el archivo Irp en el Apps Script.', 'IRP_SIN_MODULO');
+  }
   // Cotización del dólar de la DNIT (AppsScript-Cotizaciones.gs).
   if (String(action).indexOf('cotizacion') === 0) {
     return typeof handleCotizacionesAction === 'function'

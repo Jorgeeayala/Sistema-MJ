@@ -11,7 +11,8 @@ import LeerDocumentos from './LeerDocumentos';
 import ExportarRg90 from './ExportarRg90';
 import AvisoCambioIva from '../iva/AvisoCambioIva';
 import { sincronizarTrasCambio } from '../iva/sincronizarIva';
-import { EMISORES, FORMAS_PAGO, IMPUESTOS, TIPOS, calcular, comprobanteVacio, esRecibo, normalizar, periodoDe, reciboEmitido, totales } from './comprobantesCore.js';
+import { EMISORES, FORMAS_PAGO, IMPUESTOS, TIPOS, calcular, comprobanteVacio, esIE, esRecibo, normalizar, periodoDe, reciboEmitido, totales } from './comprobantesCore.js';
+import { CLASES_IE } from '../irp/irpCore.js';
 import { descargarReciboPdf } from './reciboPdf';
 import '../libros/libros.css';
 import './comprobantes.css';
@@ -270,6 +271,10 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
         return [EMISORES[c.emisor] || 'Recibo', TIPOS.recibo, fechaCorta(c.fecha), c.numero, '', '', c.ruc, c.nombre, c.moneda, c.moneda === 'USD' ? c.cambio : '',
           '', '', '', '', '', k.total, '', '', '', c.facturas || '', [c.concepto, c.nota].filter(Boolean).join(' · '), [FORMAS_PAGO[c.formaPago], c.detallePago].filter(Boolean).join(' - '), '', '', '', ''];
       }
+      if (esIE(c)) {
+        return [c.op === 'compra' ? 'Egreso' : 'Ingreso', (CLASES_IE[c.clase] || {}).t || TIPOS.ie, fechaCorta(c.fecha), c.numero, '', '', c.ruc, c.nombre, c.moneda, c.moneda === 'USD' ? c.cambio : '',
+          '', '', '', '', '', k.total, c.imputa.iva ? 'S' : 'N', c.imputa.ire ? 'S' : 'N', c.imputa.irp ? 'S' : 'N', c.asociado || '', [c.especificar, c.nota].filter(Boolean).join(' · '), '', '', '', '', ''];
+      }
       return [c.op === 'compra' ? 'Compra' : 'Venta', TIPOS[c.tipo], fechaCorta(c.fecha), c.numero, c.timbrado, c.condicion === 'credito' ? 'Crédito' : 'Contado',
         c.ruc, c.nombre, c.moneda, c.moneda === 'USD' ? c.cambio : '', s * k.g10, s * k.iva10, s * k.g5, s * k.iva5, s * k.ex, s * k.total,
         c.imputa.iva ? 'S' : 'N', c.imputa.ire ? 'S' : 'N', c.imputa.irp ? 'S' : 'N', c.asociado || '', c.nota || '', '',
@@ -415,13 +420,16 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
                             <td data-l="Tipo">
                               {esRecibo(c)
                                 ? <><span className="cp-op cp-op-recibo">{c.emisor === 'estudio' ? 'Honorarios' : c.emisor === 'tercero' ? 'Recibido' : 'Emitido'}</span> Recibo</>
-                                : <><span className={`cp-op cp-op-${c.op}`}>{c.op === 'compra' ? 'Compra' : 'Venta'}</span> {c.tipo === 'nc' ? 'NC' : 'Factura'}</>}
+                                : esIE(c)
+                                  ? <><span className={`cp-op cp-op-${c.op}`}>{c.op === 'compra' ? 'Egreso' : 'Ingreso'}</span> <small className="cp-clase-ie">{(CLASES_IE[c.clase] || {}).t || 'Otro'}</small></>
+                                  : <><span className={`cp-op cp-op-${c.op}`}>{c.op === 'compra' ? 'Compra' : 'Venta'}</span> {c.tipo === 'nc' ? 'NC' : 'Factura'}</>}
                             </td>
                             <td data-l="Número" className="cp-mono">{c.numero}</td>
                             <td data-l={esRecibo(c) ? 'Pago' : 'Timbrado'} className="cp-mono">{esRecibo(c) ? FORMAS_PAGO[c.formaPago] || '' : c.timbrado || '—'}</td>
                             <td data-l="Cliente / proveedor" className="nombre cp-quien">
                               <span>{c.nombre}</span>
                               {esRecibo(c) && c.concepto && <small>{c.concepto}</small>}
+                              {esIE(c) && c.especificar && <small>{c.especificar}</small>}
                               <small>{c.ruc}{c.moneda === 'USD' ? ` · USD a ${gs(c.cambio)}` : ''}</small>
                             </td>
                             <td data-l="Gravado 10%" className={`num ${k.g10 ? '' : 'cp-vacio'}`}>{k.g10 ? gs(s * k.g10) : ''}</td>
@@ -431,6 +439,7 @@ export default function ComprobantesModule({ withDesktopSidebar = false }) {
                             <td data-l="Imputa" className={esRecibo(c) ? 'cp-vacio' : ''}>
                               {Object.keys(IMPUESTOS).filter((x) => c.imputa && c.imputa[x]).map((x) => <span key={x} className="cp-tag">{IMPUESTOS[x]}</span>)}
                               {!esRecibo(c) && !(c.imputa && (c.imputa.iva || c.imputa.ire || c.imputa.irp)) && <span className="cp-tag is-no">No imputa</span>}
+                              {c.imputa && c.imputa.irp && c.rubroIrp && <span className="cp-tag is-irp" title="Casilla del Formulario 515">c.{c.rubroIrp}</span>}
                               {k.pct < 100 && <span className="cp-tag is-ded" title={`Crédito fiscal deducible: ${k.pct}% de la gravada (IVA deducible Gs. ${gs(k.ivaDeducible)})`}>{k.pct}% créd.</span>}
                             </td>
                             <td className="cp-acciones">
